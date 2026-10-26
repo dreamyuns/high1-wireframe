@@ -71,9 +71,32 @@
     border-radius:0 8px 8px 0;padding:10px 13px;margin-top:16px}
   footer{margin-top:24px;font-size:11.5px;color:#9aa1ad;text-align:center}
 
+  /* 모바일 정류장 팝업 — 가운데 팝업 · X/바깥 탭 닫기 · 이전/다음 정류장 (2026-10-26) */
+  .viewboard{display:none;margin-top:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);
+    font-size:13px;font-weight:700;padding:7px 14px;border-radius:18px;cursor:pointer}
+  .sheet{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+  .sheet[hidden]{display:none}
+  .sheet-bg{position:absolute;inset:0;background:rgba(15,22,38,.55)}
+  .sheet-box{position:relative;background:var(--card);border-radius:14px;width:100%;max-width:440px;max-height:calc(100vh - 32px);
+    overflow-y:auto;padding:16px 14px 12px;box-shadow:0 10px 32px rgba(0,0,0,.3)}
+  .sheet-x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:transparent;font-size:24px;line-height:1;color:#555;cursor:pointer;border-radius:50%}
+  .sheet-x:focus-visible,.sheet-nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .sheet .ttl{font-weight:700;font-size:17px;margin:2px 40px 2px 2px}
+  .sheet .en{font-size:12.5px;color:var(--sub);margin:0 2px 6px}
+  .sheet .serv{display:flex;gap:5px;margin:0 2px 10px}
+  .sheet .pinlabel{font-size:12px;padding:3px 7px;max-width:140px}
+  .sheet .pinlabel span{font-size:10px}
+  .sheet .map-ph{min-height:200px}
+  .sheet-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+  .sheet-nav button{flex:1;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;padding:9px 6px;border-radius:8px;cursor:pointer;color:#333}
+  .sheet-nav button:disabled{opacity:.35;cursor:default}
+  .sheet-nav .cnt{font-size:12px;color:var(--sub);min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+  body.lock{overflow:hidden}
+
   @media(max-width:760px){
-    .board{grid-template-columns:1fr}          /* 모바일: 노선도 먼저 → 이미지 아래 */
-    .imgcard{position:static}
+    .board{grid-template-columns:1fr}          /* 모바일: 노선도만 → 정류장 탭 시 팝업 */
+    .imgcard{display:none}
+    .viewboard{display:inline-block}
     .planner .arrow{display:none}.planner .fld{min-width:100%}
     header h1{font-size:25px}
   }
@@ -88,8 +111,8 @@
     </div>
     <div class="lang" id="lang">
       <button data-l="en" class="on">EN</button>
-      <button data-l="zh">中文</button>
-      <button data-l="ko">한국어</button>
+      <button data-l="zh">简体</button>
+      <button data-l="zht">繁體</button>
     </div>
   </div>
 </header>
@@ -116,20 +139,34 @@
   <footer id="t-foot"></footer>
 </div>
 
+<!-- 모바일 정류장 팝업 -->
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-bg" id="sheet-bg"></div>
+  <div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheet-ttl">
+    <button type="button" class="sheet-x" id="sheet-x">&times;</button>
+    <div id="sheet-body"></div>
+    <div class="sheet-nav">
+      <button type="button" id="sheet-prev"></button>
+      <span class="cnt" id="sheet-cnt"></span>
+      <button type="button" id="sheet-next"></button>
+    </div>
+  </div>
+</div>
+
 <script>
 /* ===== 데이터 ===== */
 var STOPS={
-  ms:{ko:"마운틴 스키하우스",en:"Mountain Ski House",zh:"山地滑雪之家"},
-  mf:{ko:"마운틴콘도 F동",en:"Mountain Condo F",zh:"山地公寓F栋"},
-  hp:{ko:"언덕 주차장",en:"Hill Parking Lot",zh:"山坡停车场"},
-  cg:{ko:"카지노 & 그랜드호텔",en:"Casino & Grand Hotel",zh:"赌场&大酒店"},
-  ww:{ko:"워터월드",en:"Water World",zh:"水上世界"},
-  hill:{ko:"힐콘도",en:"Hill Condo",zh:"山丘公寓"},
-  val:{ko:"밸리콘도",en:"Valley Condo",zh:"溪谷公寓"},
-  gh:{ko:"고한역",en:"Gohan Station",zh:"古汉站"},
-  cc:{ko:"하이원 CC",en:"High1 CC (Golf)",zh:"High1高尔夫"},
-  pal:{ko:"팰리스호텔",en:"Palace Hotel",zh:"宫殿酒店"},
-  sb:{ko:"사북역",en:"Sabuk Station",zh:"舍北站"}
+  ms:{ko:"마운틴 스키하우스",en:"Mountain Ski House",zh:"山地滑雪之家",zht:"山地滑雪之家"},
+  mf:{ko:"마운틴콘도 F동",en:"Mountain Condo F",zh:"山地公寓F栋",zht:"山地公寓F棟"},
+  hp:{ko:"언덕 주차장",en:"Hill Parking Lot",zh:"山坡停车场",zht:"山坡停車場"},
+  cg:{ko:"카지노 & 그랜드호텔",en:"Casino & Grand Hotel",zh:"赌场&大酒店",zht:"賭場&大酒店"},
+  ww:{ko:"워터월드",en:"Water World",zh:"水上世界",zht:"水上世界"},
+  hill:{ko:"힐콘도",en:"Hill Condo",zh:"山丘公寓",zht:"山丘公寓"},
+  val:{ko:"밸리콘도",en:"Valley Condo",zh:"溪谷公寓",zht:"溪谷公寓"},
+  gh:{ko:"고한역",en:"Gohan Station",zh:"古汉站",zht:"古漢站"},
+  cc:{ko:"하이원 CC",en:"High1 CC (Golf)",zh:"High1高尔夫",zht:"High1高爾夫"},
+  pal:{ko:"팰리스호텔",en:"Palace Hotel",zh:"宫殿酒店",zht:"宮殿酒店"},
+  sb:{ko:"사북역",en:"Sabuk Station",zh:"舍北站",zht:"舍北站"}
 };
 var CONDITIONAL={hill:true,val:true};
 /* 번역 라벨 — 이미지의 '한글 텍스트 박스' 좌상단(%)에 맞춰 얹음(핀 아님). 2핀(상/하행)은 배열 2개. */
@@ -147,11 +184,11 @@ var LABELS={
   sb:[{x:30,y:65},{x:72,y:73,plain:true}]
 };
 var ROUTES=[
-  {id:"palace",color:"#E0A400",num:"1",name:{ko:"팰리스 순환",en:"Palace Circular",zh:"宫殿循环"},
+  {id:"palace",color:"#E0A400",num:"1",name:{ko:"팰리스 순환",en:"Palace Circular",zh:"宫殿循环",zht:"宮殿循環"},
    stops:["ms","mf","hp","cg","ww","hill","val","gh","cc","pal"],times:[]},
-  {id:"sabuk",color:"#D6006E",num:"2",name:{ko:"사북 순환",en:"Sabuk Circular",zh:"舍北循环"},
+  {id:"sabuk",color:"#D6006E",num:"2",name:{ko:"사북 순환",en:"Sabuk Circular",zh:"舍北循环",zht:"舍北循環"},
    stops:["ms","mf","hp","cg","ww","sb"],times:[]},
-  {id:"high1",color:"#7A2A8F",num:"3",name:{ko:"하이원 순환",en:"high1 Circular",zh:"high1循环"},
+  {id:"high1",color:"#7A2A8F",num:"3",name:{ko:"하이원 순환",en:"high1 Circular",zh:"high1循环",zht:"high1循環"},
    stops:["ms","mf","hp","cg","ww","hill","val"],times:[]}
 ];
 var ROW=["ms","mf","hp","cg","ww","sb","hill","val","gh","cc","pal"];
@@ -164,21 +201,32 @@ var UI={
      none:"No single route connects these stops. Transfer at Water World.",
      mapph:"Boarding map / photo to be added",placeholder:"Select a stop",tapstop:"Tap a stop on the map to see its boarding location.",boarding:"Boarding point",avail:"Available routes",
      note:"Timetables change by season and are not shown here — they will be added later. For current times call +82-1588-7789.",
-     foot:"High1 Resort Shuttle · prototype v3 · Chinese labels & boarding images are placeholders (pending)"},
+     prev:"Previous stop",next:"Next stop",close:"Close",viewboard:"View boarding location",
+     foot:"High1 Resort Shuttle · prototype v4 · Chinese labels & boarding images are placeholders (pending)"},
  zh:{title:"High1度假村循环巴士",sub:"免费循环巴士 · 3条线路 · 11个站点",
      plan:"查找您的线路",from:"出发",to:"到达",routes:"线路图与乘车位置",
      cond:"旺季经停（营业时）",same:"出发站与到达站相同。",
      none:"没有直达线路，请在水上世界换乘。",
      mapph:"乘车地图 / 照片（稍后添加）",placeholder:"请选择站点",tapstop:"点击线路图上的站点查看乘车位置。",boarding:"上车点",avail:"可乘线路",
      note:"时刻表按季节变动，暂未显示，稍后添加。查询班次请拨打 +82-1588-7789。",
-     foot:"High1度假村循环巴士 · 原型 v3 · 中文标签与乘车图为占位（待补）"},
+     prev:"上一站",next:"下一站",close:"关闭",viewboard:"查看乘车位置",
+     foot:"High1度假村循环巴士 · 原型 v4 · 中文标签与乘车图为占位（待补）"},
+ zht:{title:"High1度假村循環巴士",sub:"免費循環巴士 · 3條線路 · 11個站點",
+     plan:"查找您的線路",from:"出發",to:"到達",routes:"線路圖與乘車位置",
+     cond:"旺季經停（營業時）",same:"出發站與到達站相同。",
+     none:"沒有直達線路，請在水上世界換乘。",
+     mapph:"乘車地圖 / 照片（稍後添加）",placeholder:"請選擇站點",tapstop:"點擊線路圖上的站點查看乘車位置。",boarding:"上車點",avail:"可乘線路",
+     note:"時刻表按季節變動，暫未顯示，稍後添加。查詢班次請撥打 +82-1588-7789。",
+     prev:"上一站",next:"下一站",close:"關閉",viewboard:"查看乘車位置",
+     foot:"High1度假村循環巴士 · 原型 v4 · 中文標籤與乘車圖為佔位（待補）"},
  ko:{title:"하이원 리조트 셔틀버스",sub:"무료 순환 셔틀 · 3개 노선 · 11개 정류장",
      plan:"노선 찾기",from:"출발",to:"도착",routes:"통합 노선도 & 탑승장소",
      cond:"영업 시 경유",same:"출발지와 도착지가 같습니다.",
      none:"직접 잇는 단일 노선이 없습니다. 워터월드에서 환승하세요.",
      mapph:"탑승장소 지도 / 사진 (추후 추가)",placeholder:"장소를 선택해 주세요",tapstop:"노선도에서 정류장을 선택하세요.",boarding:"승강장",avail:"탑승 가능 노선",
      note:"시간표는 시즌별로 변동되어 현재는 미표시입니다(추후 추가). 현재 운행 시간은 1588-7789로 문의하세요.",
-     foot:"하이원 리조트 셔틀버스 · 프로토타입 v3 · 중문 라벨·탑승 이미지는 자리표시(예정)"}
+     prev:"이전 정류장",next:"다음 정류장",close:"닫기",viewboard:"탑승 위치 보기",
+     foot:"하이원 리조트 셔틀버스 · 프로토타입 v4 · 중문 라벨·탑승 이미지는 자리표시(예정)"}
 };
 
 var LANG="en", SEL=null, ORI=null, DST=null;
@@ -251,12 +299,15 @@ function buildMap(){
 
 /* ===== 탑승장소 이미지 패널 ===== */
 function buildPanel(){
-  var id=SEL;
-  if(!id){document.getElementById("imgcard").innerHTML='<div class="map-ph" style="border-radius:10px">🚏&nbsp; '+UI[LANG].tapstop+'</div>';return;}
+  if(!SEL){document.getElementById("imgcard").innerHTML='<div class="map-ph" style="border-radius:10px">🚏&nbsp; '+UI[LANG].tapstop+'</div>';return;}
+  document.getElementById("imgcard").innerHTML=panelHtml(SEL,"");
+}
+/* PC 이미지 카드·모바일 팝업 공용 내용 */
+function panelHtml(id,ttlId){
   var serv=servingRoutes(id);
   var dots=serv.map(function(r){return '<span class="servdot" style="background:'+r.color+'" title="'+r.name[LANG]+'"></span>';}).join("");
   var cond=CONDITIONAL[id]?'<div class="cond">＊'+UI[LANG].cond+'</div>':'';
-  document.getElementById("imgcard").innerHTML='<div class="ttl">'+STOPS[id][LANG]+'</div>'+
+  return '<div class="ttl"'+(ttlId?' id="'+ttlId+'"':'')+'>'+STOPS[id][LANG]+'</div>'+
     '<div class="en">'+STOPS[id].en+'</div>'+cond+
     '<div class="serv">'+dots+'</div>'+
     '<div class="imgwrap">'+
@@ -280,7 +331,45 @@ function imgFallback(img){
   wrap.querySelectorAll(".pinlabel").forEach(function(p){p.style.display="none";});
   var ph=wrap.querySelector(".map-ph"); if(ph)ph.style.display="flex";
 }
-function selectStop(id){SEL=id;buildMap();buildPanel();}
+function selectStop(id){SEL=id;buildMap();buildPanel();if(isMobile())openSheet();}
+
+/* ===== 모바일 정류장 팝업 ===== */
+var lastFocus=null;
+function isMobile(){return window.matchMedia("(max-width:760px)").matches;}
+function sheetOpen(){return !document.getElementById("sheet").hidden;}
+function renderSheet(){
+  var i=ROW.indexOf(SEL),u=UI[LANG];
+  document.getElementById("sheet-body").innerHTML=panelHtml(SEL,"sheet-ttl");
+  var p=document.getElementById("sheet-prev"),n=document.getElementById("sheet-next");
+  p.textContent="‹ "+u.prev; n.textContent=u.next+" ›";
+  p.disabled=i<=0; n.disabled=i>=ROW.length-1;
+  document.getElementById("sheet-cnt").textContent=(i+1)+" / "+ROW.length;
+  document.getElementById("sheet-x").setAttribute("aria-label",u.close);
+}
+function openSheet(){
+  if(!SEL)return;
+  if(!sheetOpen())lastFocus=document.activeElement;
+  renderSheet();
+  document.getElementById("sheet").hidden=false;
+  document.body.classList.add("lock");
+  document.getElementById("sheet-x").focus();
+}
+function closeSheet(){
+  if(!sheetOpen())return;
+  document.getElementById("sheet").hidden=true;
+  document.body.classList.remove("lock");
+  if(lastFocus&&lastFocus.focus)lastFocus.focus();
+}
+function stepSheet(d){
+  var i=ROW.indexOf(SEL)+d; if(i<0||i>=ROW.length)return;
+  SEL=ROW[i]; buildMap(); buildPanel(); renderSheet();
+}
+document.getElementById("sheet-x").addEventListener("click",closeSheet);
+document.getElementById("sheet-bg").addEventListener("click",closeSheet);
+document.getElementById("sheet-prev").addEventListener("click",function(){stepSheet(-1);});
+document.getElementById("sheet-next").addEventListener("click",function(){stepSheet(1);});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeSheet();});
+window.addEventListener("resize",function(){if(!isMobile())closeSheet();});
 
 /* ===== 검색 ===== */
 function buildSelectors(){
@@ -306,17 +395,18 @@ function onPick(){
     box.innerHTML = m.length
       ? '<div class="res-h">'+u.avail+'</div><div class="rt-chips">'+m.map(function(r){return '<span class="rt-chip" style="background:'+r.color+'">'+r.num+' '+r.name[LANG]+'</span>';}).join("")+'</div>'
       : '<div class="msg">'+u.none+'</div>';
+    box.innerHTML+='<button type="button" class="viewboard" onclick="openSheet()">🚏 '+u.viewboard+'</button>';
   } else { ORI=null;DST=null;box.className="result";box.innerHTML=""; }
   buildMap(); buildPanel();
 }
 
 function renderStatic(){
-  var u=UI[LANG];document.documentElement.lang=LANG;
+  var u=UI[LANG];document.documentElement.lang={en:"en",zh:"zh-Hans",zht:"zh-Hant"}[LANG]||LANG;
   var set=function(id,v){document.getElementById(id).textContent=v;};
   set("t-title",u.title);set("t-sub",u.sub);set("t-plan",u.plan);set("t-from",u.from);
   set("t-to",u.to);set("t-routes",u.routes);set("t-note",u.note);set("t-foot",u.foot);
 }
-function renderAll(){renderStatic();buildSelectors();buildPanel();onPick();}
+function renderAll(){renderStatic();buildSelectors();buildPanel();onPick();if(sheetOpen())renderSheet();}
 
 document.getElementById("lang").addEventListener("click",function(e){
   if(e.target.tagName!=="BUTTON")return;LANG=e.target.getAttribute("data-l");
