@@ -92,11 +92,16 @@
   .sheet-nav button:disabled{opacity:.35;cursor:default}
   .sheet-nav .cnt{font-size:12px;color:var(--sub);min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
   body.lock{overflow:hidden}
+  /* 모바일 클릭 유도 — 섹션 안내 문구 + 정류장 행 끝 › (2026-10-26) */
+  .tapguide{display:none;margin:-4px 2px 10px;font-size:13px;color:var(--sub)}
+  .mapcard .chev{display:none}
 
   @media(max-width:760px){
     .board{grid-template-columns:1fr}          /* 모바일: 노선도만 → 정류장 탭 시 팝업 */
     .imgcard{display:none}
     .viewboard{display:inline-block}
+    .tapguide{display:block}
+    .mapcard .chev{display:inline}
     .planner .arrow{display:none}.planner .fld{min-width:100%}
     header h1{font-size:25px}
   }
@@ -129,6 +134,7 @@
   </div>
 
   <h2><span class="bar"></span><span id="t-routes"></span></h2>
+  <p class="tapguide" id="t-tapguide"></p>
   <div class="board">
     <div class="mapcard" id="mapcard"></div>
     <div class="imgcard" id="imgcard"></div>
@@ -288,7 +294,8 @@ function buildMap(){
     var lop = dim?0.34:1;
     svg+='<g class="maplabel" onclick="selectStop(\''+id+'\')" opacity="'+lop+'">'+
       '<rect x="'+(labelX-8)+'" y="'+(y-15)+'" width="'+(W-labelX-2)+'" height="30" fill="transparent"/>'+
-      '<text x="'+labelX+'" y="'+(y+5)+'" font-size="15" font-weight="'+weight+'" fill="'+(id===SEL?'#111':'#333')+'">'+nm(id)+cond+'</text></g>';
+      '<text x="'+labelX+'" y="'+(y+5)+'" font-size="15" font-weight="'+weight+'" fill="'+(id===SEL?'#111':'#333')+'">'+nm(id)+cond+'</text>'+
+      '<text class="chev" x="'+(W-6)+'" y="'+(y+7)+'" text-anchor="end" font-size="22" fill="#9aa1ad">›</text></g>';
   });
   svg+='</svg>';
 
@@ -404,7 +411,7 @@ function renderStatic(){
   var u=UI[LANG];document.documentElement.lang={en:"en",zh:"zh-Hans",zht:"zh-Hant"}[LANG]||LANG;
   var set=function(id,v){document.getElementById(id).textContent=v;};
   set("t-title",u.title);set("t-sub",u.sub);set("t-plan",u.plan);set("t-from",u.from);
-  set("t-to",u.to);set("t-routes",u.routes);set("t-note",u.note);set("t-foot",u.foot);
+  set("t-to",u.to);set("t-routes",u.routes);set("t-tapguide",u.tapstop);set("t-note",u.note);set("t-foot",u.foot);
 }
 function renderAll(){renderStatic();buildSelectors();buildPanel();onPick();if(sheetOpen())renderSheet();}
 
