@@ -5,3 +5,6 @@ prototypes/backup/
 .DS_Store
 Thumbs.db
 *.swp
+
+# 개발사 전달용 압축본 — 소스는 폴더째 관리하므로 저장소 제외 (2026-12-01 PO)
+프런트리뉴얼/*.zip

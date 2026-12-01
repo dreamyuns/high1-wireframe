@@ -23,6 +23,8 @@ const STORAGE_TICKET_PRODUCTS   = "high1_ticket_products_v1";
 const STORAGE_TICKET_MARGIN     = "high1_ticket_margin_master_v1";
 const STORAGE_TICKET_ORDERS     = "high1_ticket_orders_v1";   // 구매 주문(프런트 쓰기)
 const STORAGE_TICKET_COUPONS    = "high1_coupons_v1";          // 발급 쿠폰(프런트 쓰기)
+const STORAGE_FAQ_CATEGORIES    = "high1_faq_categories_v1";   // FAQ 카테고리(어드민 write → 프런트 read)
+const STORAGE_FAQ_ITEMS         = "high1_faq_items_v1";        // FAQ Q&A(어드민 write → 프런트 read)
 const DEFAULT_TICKET_MARGIN_FRONT = { type: "amount", value: "30000" }; // 전역 디폴트 (정책 v0.11 §11)
 /* 로그인/회원 (프로토타입 목업) */
 const STORAGE_MEMBERS = "high1_members_v1";   // [{email, password}]
@@ -93,7 +95,7 @@ const I18N = {
     productListTitle: "Rooms",
     noProductsPlace: "이 숙소에 노출된 상품이 없습니다.",
     noProductsSearch: "해당 날짜에 예약 가능한 상품이 없습니다. 다른 날짜로 검색해 보세요.",
-    roomDetail: "Room Detail →",
+    roomDetail: "Detail",
     selectRoom: "Select Rooms",
     memberRate: "회원가",
     saleClosed: "판매 기간 외",
@@ -140,7 +142,7 @@ const I18N = {
     productListTitle: "Rooms",
     noProductsPlace: "No visible products for this property.",
     noProductsSearch: "No available rooms for the selected dates. Try different dates.",
-    roomDetail: "Room Detail →",
+    roomDetail: "Detail",
     selectRoom: "Select Rooms",
     memberRate: "Member Rate",
     saleClosed: "Outside sale period",
@@ -171,6 +173,7 @@ const uiState = {
   booking: null,              // 숙소 예약 진행 컨텍스트 {productId,ci,co,pax,guest,agree,holdUntil,result}
   myFilter: { domain: "all", tab: "current" }, // 마이페이지 목록 필터
   pwVerified: false,          // 비밀번호 변경 세션 인증 여부
+  faq: { cat: "", q: "", open: {} },  // FAQ: cat=1뎁스 필터(""=전체 기본), q=검색어, open=아코디언 펼침 {itemId:true}
 };
 
 /* ─── 로그인/회원 (프로토타입 목업) ─── */
@@ -204,6 +207,7 @@ function localizeField(obj, keyBase) {
     const legacy = obj[`${keyBase}_en`];
     if (legacy) return legacy;
   }
+  if (uiState.lang === "zh" && obj[`${keyBase}_zh`]) return obj[`${keyBase}_zh`]; // 간체 칸 (11-27 어드민 4개 언어)
   return v || "";
 }
 
@@ -365,7 +369,7 @@ function formatWon(n) {
   const v = Math.max(0, Number(n) || 0);
   return uiState.lang === "ko"
     ? `${v.toLocaleString("ko-KR")}원`
-    : `₩${v.toLocaleString("en-US")}`;
+    : `${v.toLocaleString("en-US")} KRW`; // 11-27 PO: 홈 카드와 같게 KRW 뒤붙임
 }
 
 function loadBedMap() {
@@ -373,17 +377,23 @@ function loadBedMap() {
   return new Map(beds.map((b) => [b.id, b]));
 }
 
+/** 침대 종류 표기 [영문, 간체] — 영문은 「bed」 없이 (침대 아이콘과 함께 씀 · PO 11-30) */
+const BED_LABEL_F = { 싱글: ["Single", "单人床"], 더블: ["Double", "双人床"], 트윈: ["Twin", "双床"], 퀸: ["Queen", "大床"], 킹: ["King", "特大床"], 트리플: ["Triple", "三人床"], 온돌: ["Ondol", "韩式地暖"], 소파베드: ["Sofa bed", "沙发床"], 스위트: ["Suite", "套房床"], 패밀리: ["Family", "家庭床"] };
 function bedLine(room, bedById) {
   const rows = Array.isArray(room?.bed_rows) ? room.bed_rows : [];
   if (!rows.length) return "-";
   return rows
     .map((r) => {
       const bt = bedById.get(r.bed_type_id);
-      const name = localizeField(bt, "name") || bt?.name || "?";
       const c = Math.max(1, parseInt(r.count, 10) || 1);
-      return `${name} ${c}개`;
+      const ko = bt?.name || "?";
+      if (uiState.lang === "ko") return `${ko} ${c}개`;
+      // 영문·간체 — 어드민 침대 문구 미리보기와 같은 예시 표기(글로서리 확정 전) · 침대 아이콘이 있어 영문은 「bed」 빼고 「2 Twin」 (PO 11-30)
+      const lb = BED_LABEL_F[ko];
+      if (uiState.lang === "zh") return `${c}张${(bt && bt.name_zh) || (lb ? lb[1] : ko)}`;
+      return `${c} ${(bt && bt.name_en) || (lb ? lb[0] : ko)}`;
     })
-    .join(", ");
+    .join(uiState.lang === "zh" ? "，" : ", ");
 }
 
 function roomFeaturedChips(room, maps) {
@@ -400,14 +410,28 @@ function roomFeaturedChips(room, maps) {
 }
 
 /* ─── 인벤토리 / 예약 가능 여부 (비즈니스 로직 — 변경 없음) ─── */
-/** 실판매가 = 입금가 + 마진 (마진율: floor(base×(1+율/100)) · 마진금액: base+금액). 소수점 버림. */
-function computeSellPriceFront(basePrice, marginType, marginValue) {
-  const base = Math.max(0, parseInt(String(basePrice).replace(/\D/g, ""), 10) || 0);
+/* 판매가 공통 계산 — 어드민 calcSellPrice()와 같은 코드 (통합정책서 4.1 · PO 11-27). 숙소 · 티켓 · 투어 · 패키지 공통
+ *  마진율: 입금가 ÷ (1 − 마진율), 10원 단위 올림 · -49 ~ +99 정수 (밖이면 null) / 마진금액: 입금가 + 금액 / 미설정: 전역 기본 30,000원 */
+const MARGIN_RATE_MIN_F = -49, MARGIN_RATE_MAX_F = 99, DEFAULT_MARGIN_AMOUNT_F = 30000;
+function marginEntryOkF(type, value) { return (type === "rate" || type === "amount") && String(value ?? "").trim() !== "" && !Number.isNaN(parseFloat(value)); }
+function calcSellPriceF(basePrice, marginType, marginValue) {
+  const b = Math.max(0, parseInt(String(basePrice ?? "").replace(/[^\d]/g, ""), 10) || 0);
+  if (!marginEntryOkF(marginType, marginValue)) return b + DEFAULT_MARGIN_AMOUNT_F;
   const v = parseFloat(marginValue);
-  if (marginType === "rate" && !Number.isNaN(v)) return Math.max(0, Math.floor(base * (1 + v / 100)));
-  if (marginType === "amount" && !Number.isNaN(v)) return Math.max(0, base + Math.floor(v));
-  return base;
+  if (marginType === "rate") {
+    const r = Math.round(v);
+    if (r < MARGIN_RATE_MIN_F || r > MARGIN_RATE_MAX_F) return null;
+    return Math.ceil((b * 100) / ((100 - r) * 10)) * 10;
+  }
+  return Math.max(0, b + Math.floor(v));
 }
+/** 숙소 날짜 1박을 팔 수 있는 마진인지 — 마진 0원(4.1-05) · 계산 불가(범위 밖)는 그날 예약 불가 */
+function roomMarginSellableF(type, value) {
+  if (calcSellPriceF(0, type, value) == null) return false;
+  if (!marginEntryOkF(type, value)) return true;
+  const v = parseFloat(value); return type === "rate" ? Math.round(v) !== 0 : Math.floor(v) !== 0;
+}
+function computeSellPriceFront(basePrice, marginType, marginValue) { const x = calcSellPriceF(basePrice, marginType, marginValue); return x == null ? 0 : x; }
 
 function inventoryRow(product, ymd) {
   const prodInv = Array.isArray(product.inventory) ? product.inventory : [];
@@ -428,21 +452,28 @@ function inventoryRow(product, ymd) {
     cutoff_days_before_checkin: prodRow ? prodRow.cutoff_days_before_checkin : 0,
     min_stay_nights: prodRow ? prodRow.min_stay_nights : 1,
     max_stay_nights: prodRow ? prodRow.max_stay_nights : 30,
+    pkg_sale: prodRow && prodRow.pkg_sale === "N" ? "N" : "Y", // 패키지 날짜별 판매 ON/OFF
     margin_type: prodRow ? prodRow.margin_type : "", // 일자별 마진(상품 inventory)
     margin_value: prodRow ? prodRow.margin_value : "",
   };
 }
 
-function cancelSummaryLine(product, firstNightYmd, todayStr) {
+/** 무료취소 마지막 날 (없으면 "" = 환불불가) */
+function cancelLastFreeYmd(product, firstNightYmd, todayStr) {
   const pol = product.cancel_policy_type;
-  if (pol === PRODUCT_CANCEL_POLICY.NON_REFUNDABLE || !pol) return "취소 및 환불불가";
+  if (pol === PRODUCT_CANCEL_POLICY.NON_REFUNDABLE || !pol) return "";
   const N = Math.max(0, parseInt(product.cancel_free_days_before, 10) || 0);
   const firstBlocked = addCalendarDaysYmd(firstNightYmd, -N);
-  if (!firstBlocked) return "취소 및 환불불가";
-  if (todayStr >= firstBlocked) return "취소 및 환불불가";
-  const lastFree = addCalendarDaysYmd(firstBlocked, -1);
-  if (!lastFree) return "취소 및 환불불가";
-  return `${lastFree} 23:59까지 무료취소 가능`;
+  if (!firstBlocked || todayStr >= firstBlocked) return "";
+  return addCalendarDaysYmd(firstBlocked, -1) || "";
+}
+/** 취소 문구 — 화면 언어로 (11-27: 영문 화면에 한국어가 나오던 버그 수정) */
+function cancelSummaryLine(product, firstNightYmd, todayStr) {
+  const last = cancelLastFreeYmd(product, firstNightYmd, todayStr);
+  const lang = uiState.lang;
+  if (!last) return lang === "en" ? "Non-refundable" : lang === "zh" ? "不可取消 · 不退款" : "취소 및 환불불가";
+  const d = fmtYMDw(last);
+  return lang === "en" ? `Free cancellation until ${d} 23:59 (KST)` : lang === "zh" ? `${d} 23:59（韩国时间）前可免费取消` : `${d} 23:59까지 무료취소 가능`;
 }
 
 function cutoffBlocksBooking(stayNightYmd, cutoffDays, todayStr) {
@@ -460,6 +491,7 @@ function evaluateProductForStay(product, checkin, checkout) {
   const base = { nights, state: "need_dates", totalPrice: 0, cancelLine: "", priceLabel: "" };
   if (!nights.length) { base.state = "bad_dates"; return base; }
   base.cancelLine = cancelSummaryLine(product, first, todayStr);
+  base.cancelFree = !!cancelLastFreeYmd(product, first, todayStr);
 
   const s0 = String(product.sale_start_date || "").slice(0, 10);
   const s1 = String(product.sale_end_date   || "").slice(0, 10);
@@ -481,11 +513,13 @@ function evaluateProductForStay(product, checkin, checkout) {
       base.state = "closed"; return base;
     }
     if (row.closed === true) { base.state = "soldout"; return base; } // 객실 재고·요금 강제 마감(CLSE_YN)
+    if (isPkgProduct(product) && row.pkg_sale === "N") { base.state = "closed"; return base; } // 패키지 날짜 OFF — 연박 중 하루라도 OFF면 예약 불가 (PO 11-25)
     if (cutoffBlocksBooking(ymd, row.cutoff_days_before_checkin, todayStr)) {
       base.state = "cutoff"; return base;
     }
     const stock = Math.max(0, parseInt(String(row.stock).replace(/\D/g, ""), 10) || 0);
     if (stock <= 0) { base.state = "soldout"; return base; }
+    if (!roomMarginSellableF(row.margin_type, row.margin_value)) { base.state = "closed"; return base; } // 마진 0원 = 그날 예약 불가 (통합정책서 4.1-05)
     sum += computeSellPriceFront(row.price, row.margin_type, row.margin_value);
   }
   base.totalPrice = sum;
@@ -500,7 +534,8 @@ function productsForPlace(placeId) {
   const roomIds  = new Set(
     rooms.filter((r) => r.place_id === placeId && r.visibility !== "HIDE").map((r) => r.id)
   );
-  return products.filter((p) => roomIds.has(p.room_id) && p.visibility !== "N");
+  // 패키지: 고를 수 있는 티켓이 하나도 없으면 미노출 (PO 11-25)
+  return products.filter((p) => roomIds.has(p.room_id) && p.visibility !== "N" && (!isPkgProduct(p) || pkgOptionsF(p).length > 0));
 }
 
 /* ─── Hero (full width) ─── */
@@ -510,7 +545,8 @@ function heroFullwidthHtml(place) {
   uiState.heroIndexByPlace[place.id] = current;
 
   const placeName = escapeHtml(localizeField(place, "place_name") || place.place_name || "");
-  const sub       = escapeHtml(subLabel(String(place.category || "HOTEL").toUpperCase(), place.sub_place));
+  // 부제 = 어드민 Subtitle(4개 언어 · 11-27) · 없으면 예전 2차 구역 값
+  const sub       = escapeHtml(localizeField(place, "subtitle") || subLabel(String(place.category || "HOTEL").toUpperCase(), place.sub_place));
 
   const imgHtml = images.length
     ? `<img src="${escapeHtml(images[current].data_url)}" alt="${placeName}" />`
@@ -553,6 +589,36 @@ function wireHero(place) {
   });
 }
 
+/** 객실 1개의 예약 가능한 상품 중 최저가 — 룸온리 1장 + 패키지 1장(가장 싼 패키지)을 따로 고른다.
+ *  (11-26 결함 수정: 예전에는 객실당 최저가 1장만 골라 패키지가 목록에 나오지 않았음 · 패키지-정책서 1.2)
+ *  price = 정렬용 가격(패키지는 숙소 + 가장 싼 티켓 1장) */
+function roomBestProductsF(products, ci, co) {
+  const best = {};
+  for (const p of products) {
+    const ev = evaluateProductForStay(p, ci, co);
+    if (ev.state !== "ok") continue;
+    const pkg = isPkgProduct(p);
+    let price = ev.totalPrice;
+    if (pkg) { const o = pkgOptionsF(p, ci, co); if (!o.length) continue; price += pkgMinTicketF(o); }
+    const k = pkg ? "PACKAGE" : "ROOM_ONLY";
+    if (!best[k] || price < best[k].price) best[k] = { product: p, ev, price, ptype: k };
+  }
+  return ["ROOM_ONLY", "PACKAGE"].map((k) => best[k]).filter(Boolean);
+}
+/** 검색결과 · 숙소 목록 필터 '상품 유형' (전체 / 룸온리 / 패키지) */
+function ptypePanelF(cur, cls, L) {
+  return `<div style="margin-bottom:22px">
+      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("상품 유형", "Product type")}</div>
+      ${[["", L("전체", "All")], ["ROOM_ONLY", L("룸온리", "Room only")], ["PACKAGE", L("패키지", "Package")]]
+        .map(([v, lb]) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="radio" name="${cls}" class="${cls}" value="${v}" ${(cur || "") === v ? "checked" : ""}>${lb}</label>`).join("")}
+    </div>`;
+}
+/** 카드 이미지 — 패키지는 [썸네일] + 객실 사진, 썸네일이 없으면 객실 사진만 (PO 11-26) */
+function cardImagesF(product, room) {
+  const th = isPkgProduct(product) && (product.pkg_thumb || []).find((m) => m && m.data_url);
+  return th ? [th].concat(roomImages(room)) : roomImages(room);
+}
+
 /* ─── Product card (3-column) ─── */
 function productCardHtml(place, room, product, maps, bedById) {
   const lang = uiState.lang;
@@ -565,7 +631,7 @@ function productCardHtml(place, room, product, maps, bedById) {
     : { state: "need_dates", cancelLine: "", totalPrice: 0 };
 
   /* Thumbnail */
-  const imgs = roomImages(room);
+  const imgs = cardImagesF(product, room);
   let imgIdx = uiState.cardImgIdx[product.id] || 0;
   if (imgIdx >= imgs.length) imgIdx = 0;
   uiState.cardImgIdx[product.id] = imgIdx;
@@ -599,8 +665,17 @@ function productCardHtml(place, room, product, maps, bedById) {
   const bedLineHtml = `<div class="pc-info-line">🛏 ${escapeHtml(lang === "en" ? "Bed" : "침대")} ${escapeHtml(bedLine(room, bedById))}</div>`;
   const occLineHtml = `<div class="pc-info-line">👥 ${escapeHtml(lang === "en" ? "Guests" : "인원")} ${escapeHtml(lang === "en" ? "Base" : "기준")} ${escapeHtml(String(room.standard_occupancy ?? "-"))} / ${escapeHtml(lang === "en" ? "Max" : "최대")} ${escapeHtml(String(room.max_occupancy ?? "-"))}</div>`;
 
+  const pkgOpts = isPkgProduct(product) ? pkgOptionsF(product, hasDates ? ci : "", hasDates ? co : "") : null;
+  const Lp = (ko, en) => (lang === "en" ? en : ko);
+  // 패키지 티켓 구성 — 객실 정보 아래 한 줄. 1종이면 티켓 이름, 2종 이상이면 「티켓 N종 중 선택」
+  // 11-27 PO (가): 카드 아래 티켓 목록 · [펼치기] 버튼 삭제 — 티켓은 상세(예약 화면)에서 확인·선택
+  const pkgLine = !pkgOpts ? "" : pkgOpts.length <= 1
+    ? `<div class="pc-pkg">🎫 ${escapeHtml(pkgOpts[0] ? pkgOptNameF(pkgOpts[0], Lp) : "")}</div>`
+    : `<div class="pc-pkg pc-pkg-multi">
+        <div class="pc-pkg-head">🎫 ${escapeHtml(Lp(`티켓 ${pkgOpts.length}종 중 선택`, `Choose from ${pkgOpts.length} tickets`))}</div>
+      </div>`;
   const contentHtml = `<div class="pc-content">
-    <div class="pc-place-badge">${escapeHtml(placeName)}</div>
+    <div class="pc-badges"><div class="pc-place-badge">${escapeHtml(placeName)}</div>${pkgOpts ? `<span class="pc-pkg-badge">${escapeHtml(Lp("패키지", "Package"))}</span>` : ""}</div>
     <div class="pc-room-name">${escapeHtml(roomName)}</div>
     <div class="pc-product-name">${escapeHtml(productName)}</div>
     <div class="pc-data">
@@ -609,18 +684,23 @@ function productCardHtml(place, room, product, maps, bedById) {
       ${occLineHtml}
     </div>
     <div class="pc-chips">${roomFeaturedChips(room, maps)}</div>
+    ${pkgLine}
     ${extraWarn}
   </div>`;
 
   /* Price panel — 상세보기 / 취소정책(무료=파랑·불가=빨강) / 회원가 */
   const cancelText = ev.cancelLine || "";
-  const isFree = /무료취소/.test(cancelText);
+  const isFree = !!ev.cancelFree;
   const cancelHtml = cancelText
     ? `<div class="pc-cancel ${isFree ? "pc-cancel-free" : "pc-cancel-no"}">${escapeHtml(cancelText)}</div>`
     : "";
   let priceHtml;
   if (!hasDates) {
     priceHtml = `<div class="pc-state muted">${escapeHtml(t("searchNeedCheckout"))}</div>`;
+  } else if (ev.state === "ok" && pkgOpts) {
+    // [가정] 목록 가격 = 숙소 + 가장 싼 티켓 1장, "~부터" (P-2 미결)
+    priceHtml = `<div class="pc-price-box"><div class="pc-member-label">${escapeHtml(Lp("패키지 · 부터", "Package from"))}</div><div class="pc-price">${escapeHtml(formatWon(ev.totalPrice + pkgMinTicketF(pkgOpts)))}~</div><div class="pc-pkg-note">${escapeHtml(Lp("객실 + 티켓 1장 기준 · 예약 시 티켓 선택", "Room + 1 ticket · choose tickets when booking"))}</div></div>`;
+    if ((normalizePax().rooms || []).length > 1) priceHtml += `<div class="pc-pkg-1room">${escapeHtml(Lp("패키지는 객실 1개만 예약 가능 · 객실 수를 1로 바꿔 주세요", "1 room per package booking · set rooms to 1"))}</div>`; // 2객실 이상 검색 시 미리 안내 (PO 11-26)
   } else if (ev.state === "ok") {
     priceHtml = `<div class="pc-price-box"><div class="pc-member-label">${escapeHtml(t("memberRate"))}</div><div class="pc-price">${escapeHtml(formatWon(ev.totalPrice))}</div></div>`;
   } else {
@@ -646,6 +726,19 @@ function productCardHtml(place, room, product, maps, bedById) {
     ${contentHtml}
     ${pricePanelHtml}
   </article>`;
+}
+
+/* 적응형 — 모바일에서 필터는 [필터 ▾]로 접고 펼침 (PC는 늘 펼침 · 버튼 숨김) */
+let lsFilterOpen = false;
+function lsFilterOpenCls() { return lsFilterOpen ? " open" : ""; }
+function lsFilterTgHtml() { const en = uiState.lang === "en"; return `<button type="button" class="ls-filter-tg">${en ? "Filter" : "필터 · 정렬"} <span>${lsFilterOpen ? "▲" : "▼"}</span></button><div class="ls-filter-body">`; }
+if (!window.__lsFilterWired) {
+  window.__lsFilterWired = true;
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".ls-filter-tg"); if (!b) return;
+    lsFilterOpen = !lsFilterOpen;
+    const a = b.closest(".ls-filter"); a.classList.toggle("open", lsFilterOpen); b.querySelector("span").textContent = lsFilterOpen ? "▲" : "▼";
+  });
 }
 
 /* ─── Product cards block ─── */
@@ -715,6 +808,7 @@ function roomStartingPrice(room, allProducts) {
       if (!rr || rr.closed === true) continue;
       const stockRaw = rr.avlb_cnt != null ? rr.avlb_cnt : rr.stock;
       if ((parseInt(String(stockRaw).replace(/\D/g, ""), 10) || 0) <= 0) continue;
+      if (!roomMarginSellableF(pr.margin_type, pr.margin_value)) continue; // 마진 0원 날 제외
       const price = computeSellPriceFront(rr.price, pr.margin_type, pr.margin_value);
       if (price > 0 && (min === null || price < min)) { min = price; productId = p.id; }
     }
@@ -770,7 +864,7 @@ function roomCardHtml(room, placeById, allProducts, L) {
   const size = room.room_size_sqm ? `${room.room_size_sqm}m²` : "";
   const sp = roomStartingPrice(room, allProducts);
   const priceHtml = sp.min != null
-    ? `<span style="font-size:15px;font-weight:800;color:#1a1f2e">${formatWon(sp.min)} ~</span>`
+    ? `<span style="font-size:15px;font-weight:800;color:#161b25">${formatWon(sp.min)} ~</span>`
     : `<span style="font-size:12px;color:#aaa">${L("요금 문의", "Ask price")}</span>`;
   const canOpen = sp.hasProduct && sp.productId;
   return `<div class="rec-card" style="flex:0 0 240px;width:240px;border:1px solid #ececec;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column">
@@ -783,7 +877,7 @@ function roomCardHtml(room, placeById, allProducts, L) {
           ${size ? `<span>▭ ${escapeHtml(size)}</span>` : ""}
         </div>
         <div style="text-align:right;margin-top:auto;padding-top:6px">${priceHtml}</div>
-        <button class="rec-cta" ${canOpen ? `data-open-product="${escapeHtml(sp.productId)}"` : "disabled"} style="width:100%;margin-top:6px;background:${canOpen ? "#1a1f2e" : "#ccc"};color:#fff;border:none;border-radius:6px;padding:9px;font-size:12.5px;font-weight:600;cursor:${canOpen ? "pointer" : "not-allowed"}">${L("예약 확인", "Check Availability")}</button>
+        <button class="rec-cta" ${canOpen ? `data-open-product="${escapeHtml(sp.productId)}"` : "disabled"} style="width:100%;margin-top:6px;background:${canOpen ? "#161b25" : "#ccc"};color:#fff;border:none;border-radius:6px;padding:9px;font-size:12.5px;font-weight:600;cursor:${canOpen ? "pointer" : "not-allowed"}">${L("예약 확인", "Check Availability")}</button>
       </div>
     </div>`;
 }
@@ -812,17 +906,284 @@ function ticketRecCardHtml(p, gmap, L) {
   const g = gmap.get(p.spec_coupon_id);
   const cat = ticketCatByKo(p.category_1) || {};
   const catLabel = ticketCatEnLabel(p);
-  const priceHtml = `<span style="font-size:15px;font-weight:800;color:#1a1f2e">${formatWon(min)} ~</span>`;
+  const priceHtml = `<span style="font-size:15px;font-weight:800;color:#161b25">${formatWon(min)} ~</span>`;
   return `<div class="rec-card js-tkrec-card" data-cat="${escapeHtml(p.category_1)}" data-pid="${escapeHtml(p.id)}" style="flex:0 0 240px;width:240px;border:1px solid #ececec;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column;cursor:pointer">
       <div style="width:100%;aspect-ratio:4/3;background:#f1f1ee">${thumb}</div>
       <div style="padding:11px 12px 13px;display:flex;flex-direction:column;gap:5px;flex:1">
         <div style="font-size:11px;color:#8a8a8a">${escapeHtml(catLabel)}</div>
         <div style="font-size:14px;font-weight:700;color:#222;line-height:1.35;min-height:38px">${escapeHtml(p.name_en)}</div>
-        <div style="font-size:11px;color:#666;display:flex;flex-direction:column;gap:2px"><span>🎫 ${L("오픈형", "Open")}</span><span>👥 ${ticketPaxLabel(g, L)}</span></div>
+        <div style="font-size:11px;color:#666;display:flex;flex-direction:column;gap:2px"><span>🎫 ${L("오픈형", "Open")}</span><span>👥 ${ticketPaxLabel(productRows(p, gmap), L)}</span></div>
         <div style="text-align:right;margin-top:auto;padding-top:6px"><span style="font-size:11px;color:#888">${L("최저", "From")}</span> ${priceHtml}</div>
-        <button class="rec-cta" style="width:100%;margin-top:6px;background:#1a1f2e;color:#fff;border:none;border-radius:6px;padding:9px;font-size:12.5px;font-weight:600;cursor:pointer">${L("예약하기", "Book")}</button>
+        <button class="rec-cta" style="width:100%;margin-top:6px;background:#161b25;color:#fff;border:none;border-radius:6px;padding:9px;font-size:12.5px;font-weight:600;cursor:pointer">${L("예약하기", "Book")}</button>
       </div>
     </div>`;
+}
+
+/* ═══ 메인 추천 섹션 v2 — 숙소(상품 단위 · 룸온리/패키지) · 티켓 · 투어를 한 섹션에 (PO 11-26 · 라이브 Recommendation v2 기준) ═══
+ *  카드 한도 = 한 줄 8장, 탭을 켜면 탭마다 8장 · 매진된 숙소·투어는 예약 가능한 카드 뒤로 · 카드 0장이면 섹션 자체를 그리지 않음
+ *  이전 방식 섹션(숙소형 room_ids · 티켓형)은 읽을 때만 v2 모양으로 바꿔 그대로 보여 준다(저장소는 그대로) */
+const REC_LIMIT_F = 8;
+function recNormF(s) {
+  if (!s) return null;
+  if (s.v === 2) return { ...s, scope: { stay: (s.scope && s.scope.stay) || [], ticket: (s.scope && s.scope.ticket) || [], tour: (s.scope && s.scope.tour) || [] }, place_ids: s.place_ids || [], ticket_types: s.ticket_types || [], items: s.items || [] };
+  const base = { ...s, v: 2, viewall_use: !!s.viewall_use };
+  if (s.type === "ticket") {
+    const cats = (s.ticket_cats || []).length ? s.ticket_cats : null;
+    return { ...base, scope: { stay: [], ticket: cats || [], tour: [] }, ticket_all: !cats, place_ids: [], ticket_types: [], mode: s.ticket_mode === "manual" ? "manual" : "auto", sort_type: s.ticket_sort === "name" ? "az" : "price", items: (s.ticket_product_ids || []).map((id) => ({ k: "ticket", id })), tab_enabled: false, viewall_url: s.viewall_url || "#/ticket/search" };
+  }
+  return { ...base, scope: { stay: s.cat_1depth || [], ticket: [], tour: [] }, place_ids: s.place_ids || [], ticket_types: [], mode: s.room_mode === "manual" ? "manual" : "auto", sort_type: s.sort_type || "price", items: (s.room_ids || []).map((id) => ({ k: "room", id })), tab_enabled: !!s.tab_enabled };
+}
+function recTicketTopsF() { return loadTicketCategories().filter((c) => !c.parent_id).sort((a, b) => (a.order || 0) - (b.order || 0)); }
+function recTicketScopeF(n) { return n.ticket_all ? recTicketTopsF().map((c) => c.name_ko) : n.scope.ticket; }
+/** 숙소 상품 최저 판매가 — 오늘 이후 · 재고 있고 마감 아닌 날 · 패키지 판매 OFF 날 제외 */
+function recStayMinF(p, room) {
+  const today = todayKstYmd();
+  const byDate = new Map((Array.isArray(room.inventory) ? room.inventory : []).map((r) => [String(r.date || "").trim(), r]));
+  let min = null;
+  (Array.isArray(p.inventory) ? p.inventory : []).forEach((pr) => {
+    const d = String(pr.date || "").trim();
+    if (d < today || pr.pkg_sale === "N") return;
+    const rr = byDate.get(d); if (!rr || rr.closed === true) return;
+    const stock = parseInt(String(rr.avlb_cnt != null ? rr.avlb_cnt : rr.stock).replace(/\D/g, ""), 10) || 0;
+    if (stock <= 0) return;
+    if (!roomMarginSellableF(pr.margin_type, pr.margin_value)) return; // 마진 0원 날 제외
+    const price = computeSellPriceFront(rr.price, pr.margin_type, pr.margin_value);
+    if (price > 0 && (min === null || price < min)) min = price;
+  });
+  return min;
+}
+/** 투어 — 홈 기준일(오늘+7일 KST)의 상태. 매진 = 그날 운영 옵션이 있고 전부 최대 인원 */
+function recTourDayF(p) {
+  const ds = addCalendarDaysYmd(todayKstYmd(), 7);
+  const ctx = tourCtxF(p);
+  const st = tourVisibleOptionsF(p).filter((o) => ctx.sale[o.id] && ctx.sale[o.id].has(ds)).map((o) => tourDayStateF(p, o, ds, ctx));
+  return { ds, sold: st.length > 0 && st.every((x) => x.st === "full"), ok: st.some((x) => x.ok) };
+}
+function recPoolF() {
+  const places = loadJson(STORAGE_PLACES, []), rooms = loadJson(STORAGE_ROOMS, []), prods = loadJson(STORAGE_PRODUCTS, []);
+  const plById = new Map(places.map((p) => [p.id, p])), rmById = new Map(rooms.map((r) => [r.id, r]));
+  const catOf = (pl) => (String((pl && pl.category) || "").toUpperCase() === "CONDO" ? "condo" : "hotel");
+  const gmap = specGroupsMap();
+  const out = [];
+  prods.forEach((p) => {
+    const rm = rmById.get(p.room_id); if (!rm) return;
+    const pl = plById.get(rm.place_id);
+    if (p.visibility === "N" || rm.visibility === "HIDE" || !pl || pl.visibility === "HIDE") return;
+    const pkg = isPkgProduct(p);
+    let add = 0;
+    if (pkg) { const o = pkgOptionsF(p, "", ""); if (!o.length) return; add = pkgMinTicketF(o); } // 고를 티켓이 없는 패키지는 프런트에서 숨김(기존 규칙)
+    const base = recStayMinF(p, rm);
+    out.push({ k: "stay", id: p.id, p, rm, pl, pkg, cat: catOf(pl), place_id: rm.place_id, price: base == null ? null : base + add, sold: base == null, nm: String(p.name_en || p.name_ko || "").toLowerCase(), created: p.created_at || "" });
+  });
+  rooms.forEach((r) => {
+    const pl = plById.get(r.place_id);
+    if (r.visibility === "HIDE" || !pl || pl.visibility === "HIDE") return;
+    out.push({ k: "room", id: r.id, rm: r, pl, cat: catOf(pl), place_id: r.place_id, price: roomStartingPrice(r, prods).min, sold: false, nm: String(r.room_name_en || r.room_name || "").toLowerCase(), created: r.created_at || "" });
+  });
+  loadTicketProducts().forEach((p) => {
+    if (!ticketVisibleNow(p, gmap)) return;
+    out.push({ k: "ticket", id: p.id, p, cat1: p.category_1 || "", cat2: p.category_2 || "", price: ticketMinPrice(p, gmap), sold: false, nm: String(p.name_en || "").toLowerCase(), created: p.created_at || "" });
+  });
+  loadTourProductsF().forEach((p) => {
+    if (!tourProductVisibleF(p)) return;
+    const d = recTourDayF(p);
+    out.push({ k: "tour", id: p.id, p, cat: p.category_id, price: tourFromPriceF(p), sold: d.sold, ds: d.ds, ok: d.ok, nm: String(p.name_en || p.name_zh || "").toLowerCase(), created: p.created_at || p.updated || "" });
+  });
+  return { out, gmap, prods, plById };
+}
+function recInScopeF(n, it) {
+  if (it.k === "stay" || it.k === "room") return n.scope.stay.includes(it.cat) && (!n.place_ids.length || n.place_ids.includes(it.place_id));
+  if (it.k === "ticket") {
+    if (!recTicketScopeF(n).includes(it.cat1)) return false;
+    const ts = n.ticket_types.filter((t) => t.startsWith(it.cat1 + ">"));
+    return !ts.length || ts.includes(it.cat1 + ">" + it.cat2);
+  }
+  return it.k === "tour" && n.scope.tour.includes(it.cat);
+}
+function recSlotsF(n, L, plById) {
+  const out = [];
+  if (n.place_ids.length) n.place_ids.forEach((pid) => { const pl = plById.get(pid); out.push({ key: "pl:" + pid, label: pl ? localizeField(pl, "place_name") || pl.place_name : pid }); });
+  else n.scope.stay.forEach((c) => out.push({ key: "sc:" + c, label: c === "condo" ? L("콘도", "Condo") : L("호텔", "Hotel") }));
+  const cats = loadTicketCategories();
+  recTicketScopeF(n).forEach((c1) => {
+    const top = cats.find((c) => c.name_ko === c1 && !c.parent_id);
+    const ts = n.ticket_types.filter((t) => t.startsWith(c1 + ">"));
+    if (ts.length) ts.forEach((t) => { const sub = top && cats.find((c) => c.parent_id === top.id && c.name_ko === t.split(">")[1]); out.push({ key: "tt:" + t, label: L(t.split(">")[1], (sub && sub.name_en) || t.split(">")[1]) }); });
+    else out.push({ key: "tc:" + c1, label: L(c1, (top && top.name_en) || c1) });
+  });
+  const tcs = loadTourCatsF();
+  n.scope.tour.forEach((id) => { const c = tcs.find((x) => x.id === id); out.push({ key: "to:" + id, label: c ? tourL(c.name_ko || c.name_en, c.name_en, c.name_zh) : id }); });
+  return out;
+}
+function recSlotOfF(n, it) {
+  if (it.k === "stay" || it.k === "room") return n.place_ids.length ? "pl:" + it.place_id : "sc:" + it.cat;
+  if (it.k === "ticket") { const t = it.cat1 + ">" + it.cat2; return n.ticket_types.includes(t) ? "tt:" + t : "tc:" + it.cat1; }
+  return "to:" + it.cat;
+}
+/** 섹션 카드 고르기 — 수동: 정한 순서 / 자동: 정렬 → 매진(숙소·투어)은 뒤로 → 8장(탭이면 탭마다) */
+function recSelectF(n, pool, L) {
+  let list;
+  if (n.mode === "manual") {
+    const by = new Map(pool.out.map((x) => [x.k + ":" + x.id, x]));
+    list = n.items.map((x) => by.get(x.k + ":" + x.id)).filter((it) => it && recInScopeF(n, it));
+  } else {
+    list = pool.out.filter((it) => it.k !== "room" && recInScopeF(n, it));
+    const pr = (x) => (x.price == null ? Infinity : x.price);
+    if (n.sort_type === "az") list.sort((a, b) => a.nm.localeCompare(b.nm));
+    else if (n.sort_type === "za") list.sort((a, b) => b.nm.localeCompare(a.nm));
+    else if (n.sort_type === "popular") list.sort((a, b) => String(b.created).localeCompare(String(a.created))); // 라이브: 투어 인기순 = 최신 등록순
+    else list.sort((a, b) => pr(a) - pr(b));
+  }
+  const back = (arr) => arr.filter((x) => !(x.sold && x.k !== "ticket")).concat(arr.filter((x) => x.sold && x.k !== "ticket"));
+  const slots = recSlotsF(n, L, pool.plById);
+  if (n.tab_enabled && slots.length >= 2) {
+    const per = new Map(slots.map((s) => [s.key, []]));
+    list.forEach((it) => { const k = recSlotOfF(n, it); if (per.has(k)) per.get(k).push(it); });
+    const tabs = slots.filter((s) => per.get(s.key).length).map((s) => ({ ...s, cards: back(per.get(s.key)).slice(0, REC_LIMIT_F) }));
+    const inc = new Set(tabs.flatMap((t) => t.cards));
+    return { tabs, all: back(list.filter((x) => inc.has(x))) };
+  }
+  return { tabs: null, all: back(list).slice(0, REC_LIMIT_F) };
+}
+const REC_CARD_CSS = "flex:0 0 240px;width:240px;border:1px solid #ececec;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column;cursor:pointer";
+function recImgF(url) {
+  return url ? `<img src="${escapeHtml(url)}" alt="" style="width:100%;height:100%;object-fit:cover">` : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#bbb;font-size:12px;background:#f1f1ee">No Image</div>`;
+}
+function recCardShellF(o, L) {
+  return `<div class="rec-card js-rec-go" ${o.attr} style="${REC_CARD_CSS}">
+      <div style="position:relative;width:100%;aspect-ratio:4/3;background:#f1f1ee">${recImgF(o.img)}${o.sold ? `<span class="rec-sold">${escapeHtml(L("매진", "Sold Out"))}</span>` : ""}</div>
+      <div style="padding:11px 12px 13px;display:flex;flex-direction:column;gap:5px;flex:1">
+        <div style="font-size:11px;color:#8a8a8a">${escapeHtml(o.label)}${o.badge || ""}</div>
+        <div style="font-size:14px;font-weight:700;color:#222;line-height:1.35;min-height:38px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(o.title)}</div>
+        ${o.sub ? `<div style="font-size:11px;color:#666">${o.sub}</div>` : ""}
+        <div style="text-align:right;margin-top:auto;padding-top:6px">${o.price != null ? `<span style="font-size:11px;color:#888">${escapeHtml(o.from || L("최저", "From"))}</span> <span style="font-size:15px;font-weight:800;color:#161b25">${formatWon(o.price)} ~</span>` : ""}</div>
+        <button class="rec-cta" style="width:100%;margin-top:6px;background:${o.sold ? "#6b7280" : "#161b25"};color:#fff;border:none;border-radius:6px;padding:9px;font-size:12.5px;font-weight:600;cursor:pointer">${escapeHtml(o.cta)}</button>
+      </div>
+    </div>`;
+}
+function recStayCardF(it, L) {
+  const nl = (obj, b) => (obj ? ((uiState.lang === "zh" && obj[b + "_zh"]) || (uiState.lang === "ko" && obj[b + "_ko"]) || obj[b + "_en"] || obj[b] || "") : "");
+  const img = (cardImagesF(it.p, it.rm)[0] || {}).data_url || "";
+  return recCardShellF({
+    attr: `data-rec-stay="${escapeHtml(it.id)}" data-place="${escapeHtml(it.pl.id)}" data-pcat="${escapeHtml(String(it.pl.category || "HOTEL").toUpperCase() === "CONDO" ? "CONDO" : "HOTEL")}" data-pkg="${it.pkg ? "1" : ""}"`, img, sold: it.sold,
+    label: localizeField(it.pl, "place_name") || it.pl.place_name || "",
+    badge: ` <span class="rec-kind ${it.pkg ? "pkg" : ""}">${escapeHtml(it.pkg ? L("패키지", "Package") : L("룸온리", "Room Only"))}</span>`,
+    title: nl(it.p, "name") || nl(it.rm, "room_name") || "-",
+    sub: recRoomInfoF(it.rm, L),
+    price: it.sold ? null : it.price, from: it.pkg ? L("패키지 · 부터", "Package from") : L("최저", "From"),
+    cta: it.sold ? L("다른 날짜 선택", "Select Different Date") : L("예약 확인", "Check Availability"),
+  }, L);
+}
+/** 추천 카드 객실 정보 — 라이브 카드와 같은 3줄(침대 · 크기 · 인원) */
+function recRoomInfoF(rm, L) {
+  const rows = [`<span>🛏 ${escapeHtml(bedLine(rm, loadBedMap()))}</span>`];
+  if (rm.room_size_sqm) rows.push(`<span>▭ ${escapeHtml(String(rm.room_size_sqm))}m²</span>`);
+  rows.push(`<span>👥 ${escapeHtml(L("기준", "Base"))} ${escapeHtml(String(rm.standard_occupancy ?? "-"))} / ${escapeHtml(L("최대", "Max"))} ${escapeHtml(String(rm.max_occupancy ?? "-"))}</span>`);
+  return `<div class="rec-rinfo">${rows.join("")}</div>`;
+}
+function recTourCardF(it, L) {
+  const c = loadTourCatsF().find((x) => x.id === it.cat);
+  return recCardShellF({
+    attr: `data-rec-tour="${escapeHtml(it.id)}" data-ds="${escapeHtml(it.ok ? it.ds : "")}"`, img: tourThumbF(it.p) || (((it.p.images || {}).mo || [])[0] || {}).data_url || "", sold: it.sold,
+    label: c ? tourL(c.name_ko || c.name_en, c.name_en, c.name_zh) : "",
+    badge: ` <span class="rec-kind tour">${escapeHtml(L("투어", "Tour"))}</span>`,
+    title: tourTx(it.p, "name") || (c ? c.name_en : "") || "-",
+    price: it.price, cta: it.sold ? L("다른 날짜 선택", "Select Different Date") : L("예약하기", "Book Now"),
+  }, L);
+}
+function recCardF(it, pool, L) {
+  if (it.k === "stay") return recStayCardF(it, L);
+  if (it.k === "tour") return recTourCardF(it, L);
+  if (it.k === "ticket") return ticketRecCardHtml(it.p, pool.gmap, L);
+  return roomCardHtml(it.rm, pool.plById, pool.prods, L); // 이전 방식(객실 단위)으로 고른 항목
+}
+
+/* ═══ 홈 D안 카드 (디자이너 홈 D안 · PO 11-27) ═══
+ *  상품 수 기준(모든 섹션 · 탭이면 보는 탭): 1개 = 큰 타일 1장 · 2개 = 큰 타일 2장 · 3개 이상 = 세로형 카드 가로 넘김
+ *  큰 타일 = 사진 전체 딤 · 1뎁스는 상품명 위 연보라 (PO 11-27 (가)) · 세로형 카드 = 1뎁스 보라 */
+const D_IC = (n) => `<img src="assets/d/icon-fill_${n}-sm.png" alt="">`;
+const dAmt = (n) => Number(n || 0).toLocaleString("en-US");
+/** 카드 최저가 날짜의 남은 객실 수 (오늘 이후 · 판매 가능한 날 중 판매가가 가장 낮은 날) */
+function recStayLeftF(p, room) {
+  const today = todayKstYmd();
+  const byDate = new Map((Array.isArray(room.inventory) ? room.inventory : []).map((r) => [String(r.date || "").trim(), r]));
+  let best = null;
+  (Array.isArray(p.inventory) ? p.inventory : []).forEach((pr) => {
+    const d = String(pr.date || "").trim();
+    if (d < today || pr.pkg_sale === "N") return;
+    const rr = byDate.get(d); if (!rr || rr.closed === true) return;
+    const stock = parseInt(String(rr.avlb_cnt != null ? rr.avlb_cnt : rr.stock).replace(/\D/g, ""), 10) || 0;
+    if (stock <= 0 || !roomMarginSellableF(pr.margin_type, pr.margin_value)) return;
+    const price = computeSellPriceFront(rr.price, pr.margin_type, pr.margin_value);
+    if (price > 0 && (!best || price < best.price)) best = { price, stock };
+  });
+  return best ? best.stock : null;
+}
+const REC_LOW_STOCK_F = 3; // [가정] 남은 객실 3개 이하면 「Only N rooms left」 — 라이브 기준 미확인 (PO 확인 필요 · 11-27)
+function recViewF(it, pool, L) {
+  if (it.k === "stay") {
+    const nl = (obj, b) => (obj ? ((uiState.lang === "zh" && obj[b + "_zh"]) || (uiState.lang === "ko" && obj[b + "_ko"]) || obj[b + "_en"] || obj[b] || "") : "");
+    const rm = it.rm;
+    const specs = [`<span class="d-spec">${D_IC("bed")}${escapeHtml(bedLine(rm, loadBedMap()))}</span>`];
+    if (rm.room_size_sqm) specs.push(`<span class="d-spec">${D_IC("area")}${escapeHtml(String(rm.room_size_sqm))}m²</span>`);
+    specs.push(`<span class="d-spec">${D_IC("users")}${escapeHtml(L("최대", "Max"))} ${escapeHtml(String(rm.max_occupancy ?? "-"))}</span>`);
+    return {
+      cls: "js-rec-go", attr: `data-rec-stay="${escapeHtml(it.id)}" data-place="${escapeHtml(it.pl.id)}" data-pcat="${escapeHtml(String(it.pl.category || "HOTEL").toUpperCase() === "CONDO" ? "CONDO" : "HOTEL")}" data-pkg="${it.pkg ? "1" : ""}"`,
+      img: (cardImagesF(it.p, rm)[0] || {}).data_url || "", sold: it.sold,
+      ovl: localizeField(it.pl, "place_name") || it.pl.place_name || "",
+      kind: `<span class="rec-kind ${it.pkg ? "pkg" : ""}">${escapeHtml(it.pkg ? L("패키지", "Package") : L("룸온리", "Room Only"))}</span>`,
+      title: nl(it.p, "name") || nl(rm, "room_name") || "-",
+      badge: (() => { if (it.sold) return ""; const left = recStayLeftF(it.p, rm); return left != null && left <= REC_LOW_STOCK_F ? (left === 1 ? L("1실 남음", "Only 1 room left") : L(`${left}실 남음`, `Only ${left} rooms left`)) : ""; })(),
+      mid: `<div class="d-specs">${specs.join("")}</div>`,
+      tsub: `${bedLine(rm, loadBedMap())}${rm.room_size_sqm ? " · " + rm.room_size_sqm + "m²" : ""} · ${L("최대", "Max")} ${rm.max_occupancy ?? "-"}`,
+      pl: it.pkg ? L("패키지 · 부터", "Package from") : L("1박", "Per night"), price: it.sold ? null : it.price,
+    };
+  }
+  if (it.k === "ticket") {
+    const p = it.p;
+    return {
+      cls: "js-tkrec-card", attr: `data-cat="${escapeHtml(p.category_1)}" data-pid="${escapeHtml(p.id)}"`,
+      img: ticketImg(p), sold: false, ovl: ticketCatEnLabel(p).replace(" › ", " ∙ "), title: p.name_en || "-", badge: "",
+      mid: `<div style="display:flex;flex-direction:column;gap:2px"><span class="d-usage">${D_IC("ticket")}${escapeHtml(L("오픈형", "Open"))}</span><span class="d-usage">${D_IC("users")}${escapeHtml(ticketPaxLabel(productRows(p, pool.gmap), L))}</span></div>`,
+      tsub: L("오픈형", "Open"), pl: L("최저", "From"), price: it.price,
+    };
+  }
+  if (it.k === "tour") {
+    const c = loadTourCatsF().find((x) => x.id === it.cat);
+    return {
+      cls: "js-rec-go", attr: `data-rec-tour="${escapeHtml(it.id)}" data-ds="${escapeHtml(it.ok ? it.ds : "")}"`,
+      img: tourThumbF(it.p) || (((it.p.images || {}).mo || [])[0] || {}).data_url || "", sold: it.sold,
+      ovl: c ? tourL(c.name_ko || c.name_en, c.name_en, c.name_zh) : "", title: tourTx(it.p, "name") || (c ? c.name_en : "") || "-", badge: "",
+      mid: "", tsub: "", pl: L("최저", "From"), price: it.price,
+    };
+  }
+  return null; // 이전 방식(객실 단위) 항목 — 예전 카드로 그림
+}
+function dPriceHtml(v, L) {
+  if (v.price == null) return `<div class="d-price"><span class="pl">${escapeHtml(v.pl)}</span><span class="amount"><span class="til">${escapeHtml(L("요금 문의", "Ask price"))}</span></span></div>`;
+  return `<div class="d-price"><span class="pl">${escapeHtml(v.pl)}</span><span class="amount"><span class="amt">${dAmt(v.price)}</span><span class="cur">KRW</span><span class="til">~</span></span></div>`;
+}
+function dCardF(it, pool, L) {
+  const v = recViewF(it, pool, L);
+  if (!v) return recCardF(it, pool, L);
+  const ctaTxt = v.sold ? L("다른 날짜 선택", "Select Different Date") : L("확인하기", "Check");
+  return `<article class="d-card rec-card ${v.cls}" ${v.attr}>
+    <div class="media">${v.img ? `<img src="${escapeHtml(v.img)}" alt="" loading="lazy">` : `<span class="noimg">No Image</span>`}${v.sold ? `<span class="d-badge sold">${escapeHtml(L("매진", "Sold Out"))}</span>` : v.badge ? `<span class="d-badge">${escapeHtml(v.badge)}</span>` : ""}</div>
+    <div class="body">
+      <div style="display:flex;flex-direction:column;gap:6px">${v.ovl || v.kind ? `<div class="d-ovl-row">${v.ovl ? `<span class="d-ovl">${escapeHtml(v.ovl)}</span>` : ""}${v.kind || ""}</div>` : ""}<h3 class="ttl">${escapeHtml(v.title)}</h3></div>
+      ${v.mid}
+      <div class="d-price-row">${dPriceHtml(v, L)}<span class="d-btn-dark ${v.sold ? "sold" : ""}">${escapeHtml(ctaTxt)}</span></div>
+    </div></article>`;
+}
+function dTileF(it, pool, L) {
+  const v = recViewF(it, pool, L);
+  if (!v) return recCardF(it, pool, L);
+  const ctaTxt = v.sold ? L("다른 날짜 선택", "Select Different Date") : L("확인하기", "Check");
+  return `<article class="d-tile rec-card ${v.cls}" ${v.attr}>${v.img ? `<img src="${escapeHtml(v.img)}" alt="" loading="lazy">` : ""}<div class="scrim"></div>
+    ${v.sold ? `<span class="d-badge sold badge-k">${escapeHtml(L("매진", "Sold Out"))}</span>` : v.badge ? `<span class="d-badge badge-k">${escapeHtml(v.badge)}</span>` : ""}
+    <div class="bottom"><div class="copy">${v.ovl || v.kind ? `<div class="d-ovl-row">${v.ovl ? `<span class="d-ovl ovl">${escapeHtml(v.ovl)}</span>` : ""}${v.kind || ""}</div>` : ""}<span class="name">${escapeHtml(v.title)}</span>
+      ${v.price != null ? `<span class="tp"><span class="from">${escapeHtml(String(v.pl).toUpperCase())}</span><span class="amt">${dAmt(v.price)}</span><span class="cur">KRW ~</span></span>` : `<span class="tp tp-empty"></span>`}</div>
+      <span class="d-btn-white">${escapeHtml(ctaTxt)}</span></div></article>`;
 }
 
 function mainSectionsHtml(app, L, todayStr) {
@@ -830,84 +1191,46 @@ function mainSectionsHtml(app, L, todayStr) {
     .filter((s) => sectionOn(s, todayStr))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   if (!sections.length) return "";
-  const allPlaces = loadJson(STORAGE_PLACES, []);
-  const placeById = new Map(allPlaces.map((p) => [p.id, p]));
-  const allRooms = loadJson(STORAGE_ROOMS, []);
-  const allProducts = loadJson(STORAGE_PRODUCTS, []);
-  const gmapT = specGroupsMap();
+  const pool = recPoolF();
   if (!uiState.sectionTab) uiState.sectionTab = {};
-
+  const T = (o, k) => (uiState.lang === "en" ? o[k + "_en"] || o[k + "_ko"] || o[k + "_zh"] : uiState.lang === "zh" ? o[k + "_zh"] || o[k + "_en"] || o[k + "_ko"] : o[k + "_ko"] || o[k + "_en"] || o[k + "_zh"]) || "";
+  const arrowCss = "position:absolute;top:38%;z-index:3;width:34px;height:34px;border-radius:50%;border:1px solid #e2e2e2;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer;font-size:16px";
   const blocks = sections.map((s) => {
-    // ── 티켓 전용 섹션 분기 ──
-    if (s.type === "ticket") {
-      const tTitle = L(s.title_ko, s.title_en) || L("추천 티켓", "Recommended Tickets");
-      const tSub = L(s.subtitle_ko, s.subtitle_en);
-      const tProds = ticketSectionProducts(s, gmapT);
-      const tCards = tProds.length
-        ? tProds.map((p) => ticketRecCardHtml(p, gmapT, L)).join("")
-        : `<div style="color:#aaa;font-size:13px;padding:24px 0">${L("표시할 티켓이 없습니다.", "No tickets to show.")}</div>`;
-      const tViewAll = s.viewall_use
-        ? `<a href="#/ticket/search" style="font-size:13px;color:#1a1f2e;font-weight:600;text-decoration:underline">${escapeHtml(L(s.viewall_label_ko, s.viewall_label_en) || L("전체 보기", "View All"))} →</a>`
-        : "";
-      const tSlide = tProds.length > 4;
-      const tArrows = tSlide
-        ? `<button class="rec-arrow rec-prev" data-dir="-1" style="position:absolute;left:-14px;top:38%;z-index:3;width:34px;height:34px;border-radius:50%;border:1px solid #e2e2e2;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer;font-size:16px">‹</button><button class="rec-arrow rec-next" data-dir="1" style="position:absolute;right:-14px;top:38%;z-index:3;width:34px;height:34px;border-radius:50%;border:1px solid #e2e2e2;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer;font-size:16px">›</button>`
-        : "";
-      return `<section style="max-width:1100px;margin:34px auto 0;padding:0 24px">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <div><h2 style="font-size:20px;font-weight:800;color:#1a1f2e;margin:0">${escapeHtml(tTitle)}</h2>${tSub ? `<div style="font-size:13px;color:#888;margin-top:3px">${escapeHtml(tSub)}</div>` : ""}</div>
-          ${tViewAll}
-        </div>
-        <div style="position:relative;margin-top:12px">${tArrows}<div class="rec-strip" style="display:flex;gap:16px;overflow-x:${tSlide ? "auto" : "hidden"};scroll-behavior:smooth;padding:4px 2px 8px;scrollbar-width:none">${tCards}</div></div>
-      </section>`;
+    const n = recNormF(s);
+    const sel = recSelectF(n, pool, L);
+    if (!sel.all.length) return ""; // 카드 0장 → 섹션 없음(라이브 규칙)
+    let active = "__all__", tabsHtml = "", cardsList = sel.all;
+    if (sel.tabs) {
+      active = uiState.sectionTab[s.id] && sel.tabs.some((t) => t.key === uiState.sectionTab[s.id]) ? uiState.sectionTab[s.id] : "__all__";
+      if (active !== "__all__") cardsList = sel.tabs.find((t) => t.key === active).cards;
+      const tb = (key, label) => `<button class="d-chip rec-tab ${key === active ? "on" : ""}" data-section="${escapeHtml(s.id)}" data-tab="${escapeHtml(key)}">${escapeHtml(label)}</button>`;
+      tabsHtml = `<div class="d-chips">${tb("__all__", L("전체", "All"))}${sel.tabs.map((t) => tb(t.key, t.label)).join("")}</div>`;
     }
-    const title = L(s.title_ko, s.title_en) || L("추천", "Recommended");
-    const subtitle = L(s.subtitle_ko, s.subtitle_en);
-    // 탭: 자동 모드 + cat_1depth 2개 이상일 때 카테고리 탭
-    const cats = Array.isArray(s.cat_1depth) ? s.cat_1depth : [];
-    const showTabs = s.room_mode !== "manual" && cats.length >= 2;
-    const activeTab = uiState.sectionTab[s.id] || (showTabs ? cats[0] : "__all__");
-    const tabsHtml = showTabs
-      ? `<div style="display:flex;gap:8px;margin:14px 0 4px">${cats
-          .map((c) => {
-            const on = c === activeTab;
-            const label = c === "condo" ? L("콘도", "Condominium") : L("호텔", "Hotel");
-            return `<button class="rec-tab" data-section="${escapeHtml(s.id)}" data-tab="${c}" style="border:none;border-radius:16px;padding:6px 16px;font-size:12.5px;cursor:pointer;font-weight:600;background:${on ? "#a68a5b" : "transparent"};color:${on ? "#fff" : "#666"}">${label}</button>`;
-          })
-          .join("")}</div>`
-      : "";
-    const rooms = sectionRooms(s, activeTab, placeById, allRooms, allProducts);
-    const cards = rooms.length
-      ? rooms.map((r) => roomCardHtml(r, placeById, allProducts, L)).join("")
-      : `<div style="color:#aaa;font-size:13px;padding:24px 0">${L("표시할 객실이 없습니다.", "No rooms to show.")}</div>`;
-    const viewAll = s.viewall_use
-      ? `<a href="${escapeHtml(s.viewall_url || "#/")}" style="font-size:13px;color:#1a1f2e;font-weight:600;text-decoration:underline">${escapeHtml(L(s.viewall_label_ko, s.viewall_label_en) || L("전체 보기", "View All"))} →</a>`
-      : "";
-    // 4개까지는 한 줄, 5개 이상일 때만 좌우 화살표(슬라이드) 노출
-    const hasSlide = rooms.length > 4;
-    const arrows = hasSlide
-      ? `<button class="rec-arrow rec-prev" data-dir="-1" style="position:absolute;left:-14px;top:38%;z-index:3;width:34px;height:34px;border-radius:50%;border:1px solid #e2e2e2;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer;font-size:16px">‹</button>
-          <button class="rec-arrow rec-next" data-dir="1" style="position:absolute;right:-14px;top:38%;z-index:3;width:34px;height:34px;border-radius:50%;border:1px solid #e2e2e2;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer;font-size:16px">›</button>`
-      : "";
-    return `<section style="max-width:1100px;margin:34px auto 0;padding:0 24px">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <div>
-            <h2 style="font-size:20px;font-weight:800;color:#1a1f2e;margin:0">${escapeHtml(title)}</h2>
-            ${subtitle ? `<div style="font-size:13px;color:#888;margin-top:3px">${escapeHtml(subtitle)}</div>` : ""}
-          </div>
-          ${viewAll}
-        </div>
+    const title = T(s, "title") || L("추천", "Recommended");
+    const subtitle = T(s, "subtitle");
+    const vurl = String(s.viewall_url || "");
+    const vlabel = T(s, "viewall_label") || L("전체 보기", "View all");
+    const vattr = vurl ? `href="${escapeHtml(vurl)}" ${/^https:\/\//.test(vurl) ? `target="_blank" rel="noopener"` : ""}` : "";
+    const viewAll = s.viewall_use && vurl ? `<a class="d-ghost" ${vattr}>${escapeHtml(vlabel)} →</a>` : "";
+    const moreM = s.viewall_use && vurl ? `<a class="d-more-m" ${vattr}>${escapeHtml(vlabel)} →</a>` : "";
+    const cnt = cardsList.length;
+    const body = cnt <= 2
+      ? `<div class="d-tiles ${cnt === 1 ? "one" : "two"}">${cardsList.map((it) => dTileF(it, pool, L)).join("")}</div>`
+      : `<div class="d-rail-box">${cnt > 4 ? `<button class="d-arrow prev rec-arrow" data-dir="-1" aria-label="Previous"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.0833 5L7.08325 10L12.0833 15"/></svg></button><button class="d-arrow next rec-arrow" data-dir="1" aria-label="Next"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9165 5L12.9165 10L7.9165 15"/></svg></button>` : ""}
+          <div class="d-rail rec-strip">${cardsList.map((it) => dCardF(it, pool, L)).join("")}</div></div>`;
+    return `<section class="d-sec rec-sec" data-sec="${escapeHtml(s.id)}" data-layout="${cnt === 1 ? "one" : cnt === 2 ? "two" : "rail"}">
+        <div class="d-sec-head"><div class="d-sec-title"><h2>${escapeHtml(title)}</h2>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}</div>${viewAll}</div>
         ${tabsHtml}
-        <div style="position:relative;margin-top:12px">
-          ${arrows}
-          <div class="rec-strip" style="display:flex;gap:16px;overflow-x:${hasSlide ? "auto" : "hidden"};scroll-behavior:smooth;padding:4px 2px 8px;scrollbar-width:none">${cards}</div>
-        </div>
+        ${body}
+        ${moreM}
       </section>`;
   });
-  return `<div style="padding-bottom:40px">${blocks.join("")}</div>`;
+  return `<div class="d-home">${blocks.join("")}</div>`;
 }
 
 function wireMainSections(app) {
+  // 고른 칩(탭)이 칩 줄 맨 왼쪽에 오게 (PO 11-27)
+  app.querySelectorAll(".d-chips").forEach((row) => { const on = row.querySelector(".d-chip.on"); if (on && on.dataset.tab !== "__all__") row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingLeft || 0); });
   // 탭 전환
   app.querySelectorAll(".rec-tab").forEach((btn) => btn.addEventListener("click", () => {
     uiState.sectionTab[btn.dataset.section] = btn.dataset.tab;
@@ -915,12 +1238,27 @@ function wireMainSections(app) {
   }));
   // 좌우 스크롤
   app.querySelectorAll(".rec-arrow").forEach((btn) => btn.addEventListener("click", () => {
-    const strip = btn.parentElement.querySelector(".rec-strip");
-    if (strip) strip.scrollBy({ left: (parseInt(btn.dataset.dir, 10) || 1) * 520, behavior: "smooth" });
+    const strip = btn.closest(".d-rail-box, div").querySelector(".rec-strip");
+    if (strip) { const c = strip.querySelector(".d-card, .rec-card"); strip.scrollBy({ left: (parseInt(btn.dataset.dir, 10) || 1) * (c ? c.offsetWidth + 24 : 300), behavior: "smooth" }); }
   }));
-  // 예약 확인 → 객실 상세
+  // 이전 방식(객실) 카드 → 객실 상세
   app.querySelectorAll(".rec-cta[data-open-product]").forEach((btn) => btn.addEventListener("click", () => {
     openRoomDetail(btn.dataset.openProduct);
+  }));
+  // 숙소 상품(룸온리·패키지) 카드 → 상품 상세 / 투어 카드 → 상품 페이지(날짜 = 오늘+7, 옵션 미선택)
+  app.querySelectorAll(".js-rec-go").forEach((c) => c.addEventListener("click", () => {
+    if (c.dataset.recStay) { // 라이브와 같게 숙소 상세로 이동 · 패키지 카드면 「패키지」 필터 (PO 11-26)
+      if (!uiState.selectedPlaceByCategory) uiState.selectedPlaceByCategory = {};
+      uiState.selectedPlaceByCategory[c.dataset.pcat] = c.dataset.place;
+      uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: c.dataset.pkg ? "PACKAGE" : "" };
+      location.hash = "#/bridge/" + c.dataset.pcat;
+      return;
+    }
+    if (c.dataset.recTour) {
+      const S = tourStateF(c.dataset.recTour);
+      S.date = c.dataset.ds || ""; S.optId = ""; S.qty = {};
+      location.hash = "#/tour/p/" + encodeURIComponent(c.dataset.recTour);
+    }
   }));
   // 티켓 추천 카드 → 해당 카테고리 브릿지
   app.querySelectorAll(".js-tkrec-card").forEach((c) => c.addEventListener("click", () => {
@@ -943,127 +1281,187 @@ function paxTotals(pax) {
   return { total, maxRoom, roomCount: rooms.length };
 }
 
-/* ─── 듀얼 캘린더 ─── */
+/* ─── 날짜 선택 (디자인 D안 · PO 11-27) ───
+ *  PC(1024 이상) = 2달 팝오버 · 태블릿·모바일 = 전체 화면 12달 · 숙소 = 기간 / 티켓·투어 = 하루
+ *  고르는 동안은 임시값(uiState.calTmp) · [Apply]를 눌러야 반영 · 닫으면 취소
+ *  숙소 최대 6박 — 체크인 + 6박을 넘는 날은 누를 수 없고 안내 문구 · 체크인을 다시 누르면 처음부터 (통합정책서 3.7-06 · 라이브 기준) */
+const MAX_STAY_NIGHTS_F = 6;
+const D_SVG = (d, s, cls) => `<svg class="si ${cls || ""}" width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.map((p) => `<path d="${p}"/>`).join("")}</svg>`;
+const D_CHEV_D = (s) => `<svg class="si d-fchev" width="${s || 16}" height="${s || 16}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg>`;
+const D_CHEV_L = D_SVG(["M12.0833 5L7.08325 10L12.0833 15"], 20), D_CHEV_R = D_SVG(["M7.9165 5L12.9165 10L7.9165 15"], 20);
+const D_CLOSE = `<svg class="si" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5"/></svg>`;
+const D_MINUS = `<svg class="si" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3.75 9H14.25"/></svg>`;
+const D_PLUS = `<svg class="si" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M9 3.75V14.25M3.75 9H14.25"/></svg>`;
 function calYmdParts(ymd) { const p = String(ymd || "").split("-"); return { y: +p[0], m: +p[1], d: +p[2] }; }
 function calFirstOfMonth(ymd) { const { y, m } = calYmdParts(ymd); return `${y}-${String(m).padStart(2, "0")}-01`; }
 function calAddMonths(ymd, delta) { const { y, m } = calYmdParts(ymd); const dt = new Date(y, (m - 1) + delta, 1); return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-01`; }
-
-function calMonthHtml(monthFirstYmd, ci, co, minYmd, lang) {
+const dNights = (a, b) => (a && b ? Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 864e5) : 0);
+const dNightsTxt = (n, L) => (n ? L(`${n}박`, `${n} night${n > 1 ? "s" : ""}`) : "");
+/** 날짜 표기(연도 포함) = YYYY.MM.DD(요일) — 예약 · 결제 · 완료 · 취소 문구 */
+function fmtYMDw(ymd) { return /^\d{4}-\d{2}-\d{2}$/.test(String(ymd || "")) ? `${ymd.slice(0, 4)}.${fmtMD(ymd)}` : String(ymd || ""); }
+/** 날짜 표기 = MM.DD(요일) — 연도는 달력 제목에만 (PO 11-27 · 숙소·티켓·투어 공통) */
+function fmtMD(ymd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ""))) return String(ymd || "");
+  const dt = new Date(ymd + "T00:00:00"), w = dt.getDay();
+  const wd = uiState.lang === "ko" ? "일월화수목금토"[w] : uiState.lang === "zh" ? ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][w] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][w];
+  return `${ymd.slice(5, 7)}.${ymd.slice(8, 10)}(${wd})`;
+}
+const isWebW = () => window.matchMedia("(min-width: 1024px)").matches;
+/** 한 달 그리기 — 디자인 monthHTML · full = 전체 화면용 */
+function dMonthHtml(monthFirstYmd, t, minYmd, maxYmd, L, full) {
   const { y, m } = calYmdParts(monthFirstYmd);
-  const firstDow = new Date(y, m - 1, 1).getDay();
-  const dim = new Date(y, m, 0).getDate();
-  const monthLabel = lang === "en" ? new Date(y, m - 1, 1).toLocaleString("en-US", { month: "short", year: "numeric" }) : `${y}년 ${m}월`;
-  const dows = lang === "en" ? ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] : ["일", "월", "화", "수", "목", "금", "토"];
-  let cells = "";
-  for (let i = 0; i < firstDow; i++) cells += `<div></div>`;
-  for (let d = 1; d <= dim; d++) {
+  const first = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate();
+  const title = uiState.lang === "ko" ? `${y}년 ${m}월` : new Date(y, m - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push("<span></span>");
+  for (let d = 1; d <= n; d++) {
     const ymd = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    const disabled = minYmd && ymd < minYmd;
-    const isEnd = ymd === ci || ymd === co;
-    const inRange = ci && co && ymd > ci && ymd < co;
-    let bg = "transparent", col = "#333", fw = "400", rad = "50%";
-    if (inRange) { bg = "#ede9fe"; rad = "4px"; }
-    if (isEnd) { bg = "#7c3aed"; col = "#fff"; fw = "700"; rad = "50%"; }
-    const base = `height:32px;display:flex;align-items:center;justify-content:center;font-size:12px;`;
-    if (disabled) { cells += `<div style="${base}color:#ccc">${d}</div>`; continue; }
-    cells += `<div class="cal-day" data-day="${ymd}" style="${base}border-radius:${rad};background:${bg};color:${col};font-weight:${fw};cursor:pointer">${d}</div>`;
+    let c = "day";
+    if (ymd === t.ci || ymd === t.co) c += " sel";
+    if (t.ci && t.co && ymd > t.ci && ymd < t.co) c += " in";
+    if (t.ci && t.co && ymd === t.ci) c += " rs";
+    if (t.ci && t.co && ymd === t.co) c += " re";
+    const dis = (minYmd && ymd < minYmd) || (maxYmd && ymd > maxYmd);
+    cells.push(`<button type="button" class="${c} cal-day" data-day="${ymd}" ${dis ? "disabled" : ""}><span>${d}</span></button>`);
   }
-  return `<div style="flex:1;min-width:220px">
-      <div style="text-align:center;font-size:13px;font-weight:700;margin-bottom:8px">${monthLabel}</div>
-      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:4px">${dows.map((w, i) => `<div style="text-align:center;font-size:10px;color:${i === 0 ? "#e11d48" : i === 6 ? "#3667c9" : "#999"}">${w}</div>`).join("")}</div>
-      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px">${cells}</div>
+  while (cells.length % 7) cells.push("<span></span>");
+  const weeks = []; for (let i = 0; i < cells.length; i += 7) weeks.push(`<div class="wk">${cells.slice(i, i + 7).join("")}</div>`);
+  const wds = (uiState.lang === "ko" ? ["일", "월", "화", "수", "목", "금", "토"] : ["S", "M", "T", "W", "T", "F", "S"]).map((w) => `<span>${w}</span>`).join("");
+  return full ? `<div class="fm"><h3>${title}</h3><div class="dm-days">${weeks.join("")}</div></div>`
+    : `<div class="dm"><div class="dm-t">${title}</div><div class="wds">${wds}</div><div class="dm-days">${weeks.join("")}</div></div>`;
+}
+/** 날짜 선택 창 — mode "range"(숙소) / "single"(티켓·투어) */
+function dDatePickerHtml(mode, minYmd, L) {
+  const t = uiState.calTmp || { ci: "", co: "" };
+  const st = mode === "single" ? (t.ci ? "single" : "none") : !t.ci ? "none" : !t.co ? "ci" : "range";
+  const maxYmd = mode === "range" && st === "ci" ? addCalendarDaysYmd(t.ci, MAX_STAY_NIGHTS_F) : "";
+  const nn = dNights(t.ci, t.co);
+  const sumTxt = st === "single" ? fmtMD(t.ci) : mode === "single" ? L("날짜를 고르세요", "Select a date") : st === "none" ? L("체크인 날짜를 고르세요", "Select check-in date") : st === "ci" ? `${fmtMD(t.ci)} – ${L("체크아웃을 고르세요", "Select check-out")}` : `${fmtMD(t.ci)} – ${fmtMD(t.co)} · ${dNightsTxt(nn, L)}`;
+  const note = mode === "range" && st === "ci" ? `<div class="d-maxstay" role="note">${escapeHtml(L(`최대 ${MAX_STAY_NIGHTS_F}박까지 예약할 수 있습니다. 체크인 날짜를 다시 누르면 바꿀 수 있습니다.`, `Maximum stay is ${MAX_STAY_NIGHTS_F} nights. Tap the check-in date again to change it.`))}</div>` : "";
+  const canApply = st === "range" || st === "single";
+  if (isWebW()) {
+    const left = uiState.calMonth || calFirstOfMonth(t.ci || minYmd);
+    const canPrev = left > calFirstOfMonth(minYmd);
+    return `<div class="dpop" role="dialog" aria-label="${mode === "single" ? "Select date" : "Select dates"}">
+      <div class="dnav"><button type="button" class="dnav-b cal-prev" ${canPrev ? "" : "disabled"} aria-label="Previous month">${D_CHEV_L}</button><span class="dnav-t">${escapeHtml(mode === "single" ? L("날짜 선택", "Select a date") : L("체크인 · 체크아웃 선택", "Select check-in and check-out"))}</span><button type="button" class="dnav-b cal-next" aria-label="Next month">${D_CHEV_R}</button></div>
+      <div class="dmonths">${dMonthHtml(left, t, minYmd, maxYmd, L)}${dMonthHtml(calAddMonths(left, 1), t, minYmd, maxYmd, L)}</div>
+      ${note}
+      <div class="dfoot-w"><span class="dsum${st === "none" ? " ph" : ""}">${escapeHtml(sumTxt)}</span><div class="dact"><button type="button" class="btn-ghost-d" id="calReset">${escapeHtml(L("초기화", "Reset"))}</button><button type="button" class="d-btn-primary" id="calDone" ${canApply ? "" : "disabled"}>${escapeHtml(L("적용", "Apply"))}</button></div></div>
+    </div>`;
+  }
+  const start = calFirstOfMonth(minYmd);
+  const wds = (uiState.lang === "ko" ? ["일", "월", "화", "수", "목", "금", "토"] : ["S", "M", "T", "W", "T", "F", "S"]).map((w) => `<span>${w}</span>`).join("");
+  const fsum = st === "single" ? fmtMD(t.ci) : mode === "single" ? L("날짜를 고르세요", "Select a date") : st === "none" ? L("체크인을 고르세요", "Select check-in") : st === "ci" ? `${fmtMD(t.ci)} – ${L("체크아웃?", "Check-out?")}` : `${fmtMD(t.ci)} – ${fmtMD(t.co)} · ${dNightsTxt(nn, L)}`;
+  return `<div class="d-ov-dim open" data-cal-close></div><div class="dfull open" role="dialog" aria-label="${mode === "single" ? "Select date" : "Select dates"}">
+      <div class="ov-head"><h2>${escapeHtml(mode === "single" ? L("날짜 선택", "Select date") : L("날짜 선택", "Select dates"))}</h2><button type="button" class="ov-close" data-cal-close aria-label="Close">${D_CLOSE}</button></div>
+      <div class="wds">${wds}</div>
+      <div class="fmonths">${Array.from({ length: 12 }, (_, i) => dMonthHtml(calAddMonths(start, i), t, minYmd, maxYmd, L, true)).join("")}</div>
+      ${note}
+      <div class="dfoot-f"><span class="dsum${st === "none" ? " ph" : ""}">${escapeHtml(fsum)}</span><button type="button" class="d-btn-primary btn-m" id="calDone" ${canApply ? "" : "disabled"}>${escapeHtml(L("적용", "Apply"))}</button></div>
     </div>`;
 }
-
-function calendarPopoverHtml(ci, co, minYmd, L, lang) {
-  const leftMonth = uiState.calMonth || calFirstOfMonth(ci || minYmd);
-  const rightMonth = calAddMonths(leftMonth, 1);
-  const canPrev = leftMonth > calFirstOfMonth(minYmd);
-  return `<div class="cal-pop" style="position:absolute;top:100%;left:0;margin-top:8px;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.2);padding:16px;z-index:40;color:#333;width:560px;max-width:92vw">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <button class="cal-prev" ${canPrev ? "" : "disabled"} style="border:none;background:#f2f2ee;border-radius:6px;width:30px;height:30px;cursor:${canPrev ? "pointer" : "not-allowed"};opacity:${canPrev ? 1 : 0.4}">‹</button>
-        <span style="font-size:12px;color:#666">${escapeHtml(ci || L("체크인", "Check-in"))} → ${escapeHtml(co || L("체크아웃", "Check-out"))}</span>
-        <button class="cal-next" style="border:none;background:#f2f2ee;border-radius:6px;width:30px;height:30px;cursor:pointer">›</button>
-      </div>
-      <div style="display:flex;gap:24px">${calMonthHtml(leftMonth, ci, co, minYmd, lang)}${calMonthHtml(rightMonth, ci, co, minYmd, lang)}</div>
-      <div style="text-align:right;margin-top:12px"><button id="calDone" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:8px 20px;cursor:pointer;font-size:12.5px">${L("적용", "Apply")}</button></div>
-    </div>`;
+/** 날짜 고르기 — 체크인을 다시 누르면 처음부터 · 체크인보다 앞 날짜 = 새 체크인 · 최대 6박 */
+function dPickDay(mode, day) {
+  const t = uiState.calTmp || (uiState.calTmp = { ci: "", co: "" });
+  if (mode === "single") { t.ci = day; t.co = ""; return; }
+  if (t.ci && !t.co && day === t.ci) { t.ci = ""; return; } // 「Tap the check-in date again to change it」
+  if (!t.ci || t.co || day <= t.ci) { t.ci = day; t.co = ""; return; }
+  if (dNights(t.ci, day) > MAX_STAY_NIGHTS_F) return; // 막힌 날짜(화면에서도 누를 수 없음)
+  t.co = day;
 }
 
-/* ─── 인원 팝오버(객실별) ─── */
-function paxPopoverHtml(pax, L) {
-  const tt = paxTotals(pax);
-  const stepBtn = (label, dis, data) => `<button class="pax-step" ${data} ${dis ? "disabled" : ""} style="width:26px;height:26px;border-radius:50%;border:1px solid #ccc;background:#fff;font-size:15px;line-height:1;${dis ? "opacity:.35;cursor:not-allowed" : "cursor:pointer"}">${label}</button>`;
-  const roomsHtml = pax.rooms.map((r, ri) => {
-    const g = (r.adults || 0) + (r.children || 0);
-    const ages = r.children > 0
-      ? `<div style="margin:8px 0 2px">${r.childAges.map((a, ci) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span style="font-size:11px;width:52px">${L("아동", "Child")} ${ci + 1}</span><select class="pax-age" data-room="${ri}" data-i="${ci}" style="flex:1;padding:4px"><option value="">${L("나이 선택", "Select age")}</option>${Array.from({ length: 18 }, (_, n) => `<option value="${n}" ${String(a) === String(n) ? "selected" : ""}>${L("만 " + n + "세", "Age " + n)}</option>`).join("")}</select></div>`).join("")}</div>`
-      : "";
-    return `<div style="border:1px solid #eee;border-radius:8px;padding:10px 12px;margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-size:13px;font-weight:700">${L("객실", "Room")} ${ri + 1}</span>${pax.rooms.length > 1 ? `<button class="pax-room-del" data-room="${ri}" style="border:none;background:none;color:#c0392b;font-size:11px;cursor:pointer">${L("삭제", "Remove")}</button>` : ""}</div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div><div style="font-size:12.5px;font-weight:600">${L("성인", "Adults")}</div><div style="font-size:10px;color:#888">${L("최소 1명", "Min 1")}</div></div><div style="display:flex;align-items:center;gap:10px">${stepBtn("−", r.adults <= 1, `data-room="${ri}" data-field="adults" data-dir="-1"`)}<span style="min-width:16px;text-align:center">${r.adults}</span>${stepBtn("+", g >= 8, `data-room="${ri}" data-field="adults" data-dir="1"`)}</div></div>
-        <div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:12.5px;font-weight:600">${L("아동", "Children")}</div><div style="font-size:10px;color:#888">${L("만 0~17세", "Age 0-17")}</div></div><div style="display:flex;align-items:center;gap:10px">${stepBtn("−", r.children <= 0, `data-room="${ri}" data-field="children" data-dir="-1"`)}<span style="min-width:16px;text-align:center">${r.children}</span>${stepBtn("+", g >= 8, `data-room="${ri}" data-field="children" data-dir="1"`)}</div></div>
-        ${ages}
-        <div style="font-size:10px;color:#aaa;margin-top:6px">${L("1객실 최대 8명", "Max 8 per room")}</div>
-      </div>`;
+/* ─── 인원 선택 (디자인 D안 · 객실 1개 고정 — 라이브 정책 · 통합정책서 3.7-07) ─── */
+const D_AGES = (L) => [L("1세 미만", "Under 1"), ...Array.from({ length: 17 }, (_, i) => L(`${i + 1}세`, `${i + 1} year${i ? "s" : ""}`))];
+const D_ROOM_MAX = 8; // 1객실 최대 8명 (기존 규칙)
+function dGuestText(r, L) {
+  const a = r.adults || 0, c = r.children || 0;
+  return uiState.lang === "ko" ? `성인 ${a}${c ? ` · 아동 ${c}` : ""} · 객실 1` : `${a} adult${a > 1 ? "s" : ""}${c ? ` · ${c} child${c > 1 ? "ren" : ""}` : ""} · 1 room`;
+}
+function dGuestBodyHtml(L, s) {
+  const r = uiState.paxTmp || { adults: 2, children: 0, childAges: [] };
+  const g = r.adults + r.children;
+  const row = (k, lbl, min) => `<div class="g-row"><span class="g-lbl">${escapeHtml(lbl)}</span><div class="stp"><button type="button" class="pax-step" data-field="${k}" data-dir="-1" aria-label="Decrease ${lbl}" ${r[k] <= min ? "disabled" : ""}>${D_MINUS}</button><b>${r[k]}</b><button type="button" class="pax-step" data-field="${k}" data-dir="1" aria-label="Increase ${lbl}" ${g >= D_ROOM_MAX ? "disabled" : ""}>${D_PLUS}</button></div></div>`;
+  const ages = D_AGES(L);
+  const ageRows = r.childAges.map((v, i) => {
+    const open = uiState.paxAgeOpen === i;
+    return `<div class="ages" data-age="${i}"><span class="age-l">${escapeHtml(L(`아동 ${i + 1} 나이`, `Age of child ${i + 1}`))}</span>
+      <button type="button" class="age-sel${v === "" || v == null ? " ph" : ""}" data-age-sel="${i}" aria-expanded="${open}"><span>${escapeHtml(v === "" || v == null ? L("나이 선택", "Select age") : ages[+v])}</span>${D_CHEV_D(20)}</button>
+      ${open ? `<div class="age-list"><div class="age-scroll">${ages.map((a, j) => `<button type="button" class="age-opt" data-age-i="${i}" data-v="${j}" aria-selected="${String(v) === String(j)}">${escapeHtml(a)}</button>`).join("")}</div><div class="age-more">${escapeHtml(L("… 아래로 더 있음", "… scroll for more"))}</div></div>` : ""}</div>`;
   }).join("");
-  const addBtn = pax.rooms.length < 5 ? `<button class="pax-room-add" style="width:100%;border:1px dashed #bbb;background:#fafafa;border-radius:8px;padding:8px;cursor:pointer;font-size:12.5px;color:#555;margin-bottom:8px">+ ${L("객실 추가", "Add room")}</button>` : "";
-  return `<div class="pax-pop" style="position:absolute;top:100%;right:0;margin-top:8px;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.2);padding:14px;width:300px;max-width:92vw;z-index:40;color:#333;max-height:70vh;overflow-y:auto">
-      ${roomsHtml}${addBtn}
-      <div style="font-size:11px;color:#888;border-top:1px solid #eee;padding-top:8px">${L("총", "Total")} ${tt.total}${L("명", "")} · ${tt.roomCount}${L("객실", " rooms")}</div>
-      <button id="paxDone" style="width:100%;margin-top:10px;background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:9px;cursor:pointer">${L("적용", "Apply")}</button>
-    </div>`;
+  return `${row("adults", L("성인", "Adults"), 1)}<div class="g-div"></div>${row("children", L("아동", "Children"), 0)}${ageRows}
+    <p class="g-note">${escapeHtml(L("예약 1건 = 객실 1개 · 최대 8명", "1 room per booking · up to 8 guests"))}</p>`;
+}
+function dGuestPickerHtml(L) {
+  if (isWebW()) return `<div class="gpop" role="dialog" aria-label="Guests">${dGuestBodyHtml(L)}<div class="g-sp"></div><button type="button" class="d-btn-primary btn-m" id="paxDone">${escapeHtml(L("적용", "Apply"))}</button></div>`;
+  return `<div class="d-ov-dim open" data-pax-close></div><div class="sheet sh-guest open" role="dialog" aria-label="Guests"><div class="sh-handle"><i></i></div>
+      <div class="ov-head"><h2>${escapeHtml(L("인원", "Guests"))}</h2><button type="button" class="ov-close" data-pax-close aria-label="Close">${D_CLOSE}</button></div>
+      <div class="sh-body">${dGuestBodyHtml(L)}</div><div class="sh-foot"><button type="button" class="d-btn-primary btn-l" id="paxDone">${escapeHtml(L("적용", "Apply"))}</button></div></div>`;
+}
+/** 단일 날짜 칸 (티켓 사용일 · 투어일) — 디자인 검색 칸 */
+function singleDateFieldHtml(label, sel, minYmd, L) {
+  return `<div class="cal-wrap d-fwrap"><button type="button" class="d-field${uiState.calOpen ? " on" : ""}" id="sDateBtn"><img src="assets/d/ic-cal.png" alt="" class="d-fic"><span class="txt"><span class="lbl">${escapeHtml(label)}</span><span class="val${sel ? "" : " ph"}">${escapeHtml(sel ? fmtMD(sel) : L("날짜 선택", "Select a date"))}</span></span>${D_CHEV_D()}</button>
+        ${uiState.calOpen ? dDatePickerHtml("single", minYmd, L) : ""}</div>`;
 }
 
 /* ─── 로딩 오버레이 ─── */
+/* ═══ 안내·확인 팝업 (PO 11-30) — 브라우저 기본 알림 창(alert·confirm) 대신 사이트 디자인 · 공지 팝업 틀 ═══ */
+function uiDialog(msg, buttons) {
+  document.getElementById("uiDlg")?.remove();
+  const ko = uiState.lang === "ko", zh = uiState.lang === "zh";
+  const el = document.createElement("div"); el.id = "uiDlg";
+  el.innerHTML = `<div class="uid-dim"></div><div class="uid" role="alertdialog" aria-modal="true"><p class="uid-msg"></p><div class="uid-act">${buttons.map((b, i) => `<button type="button" class="${b.primary ? "d-btn-primary" : "d-btn-outline"} btn-m" data-i="${i}">${escapeHtml(b.label || (ko ? "확인" : zh ? "确定" : "OK"))}</button>`).join("")}</div></div>`;
+  el.querySelector(".uid-msg").textContent = String(msg == null ? "" : msg);
+  const close = () => { el.remove(); document.removeEventListener("keydown", key); };
+  const key = (e) => { if (e.key === "Escape") close(); if (e.key === "Enter") { const pb = buttons.findIndex((b) => b.primary); if (pb >= 0) { e.preventDefault(); close(); buttons[pb].onClick && buttons[pb].onClick(); } } };
+  el.querySelectorAll(".uid-act button").forEach((btn) => btn.addEventListener("click", () => { close(); const b = buttons[Number(btn.dataset.i)]; b.onClick && b.onClick(); }));
+  el.querySelector(".uid-dim").addEventListener("click", close);
+  document.addEventListener("keydown", key);
+  document.body.appendChild(el);
+  setTimeout(() => el.querySelector(".uid-act .d-btn-primary")?.focus(), 0);
+}
+function uiAlert(msg) { uiDialog(msg, [{ primary: true }]); }
+function uiConfirm(msg, okLabel, onOk) { const ko = uiState.lang === "ko"; uiDialog(msg, [{ label: ko ? "취소" : "Cancel" }, { label: okLabel, primary: true, onClick: onOk }]); }
+/* 결제 처리 중 (PO 11-30 · 새 디자인) — 흰 카드 + 보라 원형 진행 표시 */
 function showLoadingOverlay(text) {
   let ov = document.getElementById("loadingOverlay");
   if (!ov) { ov = document.createElement("div"); ov.id = "loadingOverlay"; document.body.appendChild(ov); }
-  ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(26,31,46,.72);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff";
-  ov.innerHTML = `<div class="ld-spin"></div><div style="font-size:14px">${escapeHtml(text)}</div>`;
+  ov.className = "ldo";
+  ov.innerHTML = `<div class="ldo-card" role="status" aria-live="polite"><div class="ldo-spin"></div><div class="ldo-t">${escapeHtml(text)}</div><div class="ldo-s">${escapeHtml(uiState.lang === "ko" ? "창을 닫거나 뒤로 가지 마세요." : uiState.lang === "zh" ? "请勿关闭或返回此页面。" : "Please don't close or leave this page.")}</div></div>`;
 }
 function hideLoadingOverlay() { const ov = document.getElementById("loadingOverlay"); if (ov) ov.remove(); }
 
-/* ─── 공용 검색바 (메인·검색결과 공유) ─── */
+/* ─── 공용 검색바 (메인·검색결과 공유 · 디자인 D안 sbar) ─── */
 function renderSearchBar(pax, draft, minYmd, L, topMargin, opts) {
-  const tt = paxTotals(pax);
-  const dateLabel = `${draft.ci || L("체크인", "Check-in")}  →  ${draft.co || L("체크아웃", "Check-out")}`;
-  const fieldLabel = (txt) => `<div style="color:rgba(255,255,255,.6);font-size:11px;margin-bottom:4px">${txt}</div>`;
-  const calPopover = uiState.calOpen ? calendarPopoverHtml(draft.ci, draft.co, minYmd, L, uiState.lang) : "";
-  const paxPopover = uiState.paxOpen ? paxPopoverHtml(pax, L) : "";
+  const r0 = pax.rooms[0] || { adults: 2, children: 0, childAges: [] };
   const isTicket = uiState.searchDomain === "ticket";
-  // 브릿지(숙소 상세)는 도메인 고정이므로 셀렉트 숨김
-  const domainSel = (opts && opts.hideDomain) ? "" : `<div style="flex:0 0 auto">
-      ${fieldLabel(L("구분", "Domain"))}
-      <select id="domainSel" style="background:#fff;border:none;border-radius:6px;padding:10px 12px;font-size:13px;font-weight:700;cursor:pointer">
-        <option value="acc" ${!isTicket ? "selected" : ""}>Accommodation</option>
-        <option value="ticket" ${isTicket ? "selected" : ""}>Ticket</option>
-      </select>
-    </div>`;
+  const isTour = uiState.searchDomain === "tour"; // 투어(2026-09-30) — 티켓과 같이 날짜 하루 선택
+  // 홈은 검색 카드 탭으로 고른다 → 숨은 선택 상자 / 다른 화면은 칸 하나로 보임
+  const domainSel = (opts && opts.hideDomain) ? "" : `<div class="d-dom"><select id="domainSel" aria-label="Domain">
+        <option value="acc" ${!isTicket && !isTour ? "selected" : ""}>Stays</option>
+        <option value="ticket" ${isTicket ? "selected" : ""}>Tickets</option>
+        <option value="tour" ${isTour ? "selected" : ""}>Tours</option>
+      </select></div>`;
+  const wrapOpen = `<div class="sbar d-sbar${isTicket || isTour ? " single" : ""}" style="margin:${topMargin}">`;
+  const btn = `<button type="button" id="mainSearch" class="d-search-btn">${escapeHtml(L("검색", "Search"))}</button>`;
+  if (isTour) {
+    const tMin = tourMinBookableF(); // 예약 마감 = 이용일 전날 23:59 → 내일부터
+    if (!uiState.tourSearchDate || uiState.tourSearchDate < tMin) uiState.tourSearchDate = tourDefaultSearchDateF();
+    return `${wrapOpen}${domainSel}${singleDateFieldHtml(L("투어일", "Tour date"), uiState.tourSearchDate, tMin, L)}${btn}</div>`;
+  }
   if (isTicket) {
     if (!uiState.ticketUseDate) uiState.ticketUseDate = addCalendarDaysYmd(minYmd, 7) || minYmd; // 사용일 디폴트 = 오늘+7일
-    return `<div style="max-width:1100px;margin:${topMargin};position:relative;z-index:20;background:#1a1f2e;border-radius:12px;padding:18px 26px;display:flex;align-items:flex-end;justify-content:center;gap:22px;flex-wrap:wrap;box-shadow:0 8px 26px rgba(0,0,0,.25)">
-      ${domainSel}
-      <div style="flex:1;min-width:280px;max-width:440px">
-        ${fieldLabel(L("사용일 (하루 선택)", "Usage date (single day)"))}
-        <input type="date" id="tUseDate" min="${minYmd || ""}" value="${escapeHtml(uiState.ticketUseDate || "")}" style="width:100%;background:#fff;border:none;border-radius:6px;padding:10px 14px;font-size:13px;cursor:pointer">
-      </div>
-      <button id="mainSearch" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:12px 30px;font-size:14px;font-weight:600;cursor:pointer">${L("검색", "Search")}</button>
-    </div>`;
+    return `${wrapOpen}${domainSel}${singleDateFieldHtml(L("사용일", "Usage date"), uiState.ticketUseDate, minYmd, L)}${btn}</div>`;
   }
-  return `<div style="max-width:1100px;margin:${topMargin};position:relative;z-index:20;background:#1a1f2e;border-radius:12px;padding:18px 26px;display:flex;align-items:flex-end;justify-content:center;gap:22px;flex-wrap:wrap;box-shadow:0 8px 26px rgba(0,0,0,.25)">
-      ${domainSel}
-      <div class="cal-wrap" style="position:relative;flex:1;min-width:280px;max-width:440px">
-        ${fieldLabel(L("일정 (체크인 → 체크아웃)", "Dates (check-in → check-out)"))}
-        <button id="dateBtn" style="width:100%;text-align:left;background:#fff;border:none;border-radius:6px;padding:10px 14px;font-size:13px;cursor:pointer">📅 ${escapeHtml(dateLabel)}</button>
-        ${calPopover}
-      </div>
-      <div class="pax-wrap" style="position:relative;flex:0 0 auto;min-width:180px">
-        ${fieldLabel(L("인원 · 객실", "Guests · Rooms"))}
-        <button id="paxBtn" style="width:100%;text-align:left;background:#fff;border:none;border-radius:6px;padding:10px 14px;font-size:13px;cursor:pointer">👥 ${L("총", "")} ${tt.total}${L("명", " guests")} · ${tt.roomCount}${L("객실", " rooms")} ▾</button>
-        ${paxPopover}
-      </div>
-      <button id="mainSearch" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:12px 30px;font-size:14px;font-weight:600;cursor:pointer">${L("검색", "Search")}</button>
+  const dv = uiState.calOpen && uiState.calTmp ? uiState.calTmp : draft; // 고르는 동안 칸 글자도 바로 바뀜 (디자인)
+  const nn = dNights(dv.ci, dv.co);
+  const dateVal = dv.ci && dv.co ? `${fmtMD(dv.ci)} – ${fmtMD(dv.co)} · ${dNightsTxt(nn, L)}` : dv.ci ? `${fmtMD(dv.ci)} – ${L("체크아웃 선택", "Select check-out")}` : L("날짜 선택", "Select dates");
+  return `${wrapOpen}${domainSel}
+      <div class="cal-wrap d-fwrap"><button type="button" class="d-field${uiState.calOpen ? " on" : ""}" id="dateBtn"><img src="assets/d/ic-cal.png" alt="" class="d-fic"><span class="txt"><span class="lbl">${escapeHtml(L("일정", "Dates"))}</span><span class="val">${escapeHtml(dateVal)}</span></span>${D_CHEV_D()}</button>
+        ${uiState.calOpen ? dDatePickerHtml("range", minYmd, L) : ""}</div>
+      <span class="sdiv" aria-hidden="true"></span>
+      <div class="pax-wrap d-fwrap"><button type="button" class="d-field${uiState.paxOpen ? " on" : ""}" id="paxBtn"><img src="assets/d/ic-users.png" alt="" class="d-fic"><span class="txt"><span class="lbl">${escapeHtml(L("인원", "Guests"))}</span><span class="val">${escapeHtml(dGuestText(r0, L))}</span></span>${D_CHEV_D()}</button>
+        ${uiState.paxOpen ? dGuestPickerHtml(L) : ""}</div>
+      ${btn}
     </div>`;
 }
 
@@ -1075,62 +1473,84 @@ function commitSearch(pax, draft) {
 
 function wireSearchBar(app, ctx) {
   const { pax, draft, minYmd, L, rerender, onSearch } = ctx;
-  // 도메인 토글(Accommodation/Ticket) + 티켓 사용일
+  // 도메인 토글(Stays/Tickets/Tours)
   app.querySelector("#domainSel")?.addEventListener("change", (e) => {
-    const toTicket = e.target.value === "ticket";
-    uiState.searchDomain = toTicket ? "ticket" : "acc";
+    const v = e.target.value;
+    uiState.searchDomain = v === "ticket" ? "ticket" : v === "tour" ? "tour" : "acc";
     uiState.calOpen = false; uiState.paxOpen = false;
-    const onTicketRoute = parseHash().parts[0] === "ticket";
-    // 티켓 선택 시 검색결과로 자동 이동하지 않음 — 검색바만 티켓 모드로 전환(검색 버튼으로만 이동)
-    if (!toTicket && onTicketRoute) { location.hash = "#/"; return; }
+    // 도메인을 바꿔도 화면 이동 없음 — 검색바만 전환, [검색]으로만 이동(2026-10-01 PO: 티켓·투어 결과에서 숙소로 바꿔도 결과 화면 유지)
     rerender();
   });
-  app.querySelector("#tUseDate")?.addEventListener("change", (e) => { uiState.ticketUseDate = e.target.value; });
-  if (uiState.searchDomain === "ticket") {
-    app.querySelector("#mainSearch")?.addEventListener("click", () => {
-      const d = app.querySelector("#tUseDate");
-      uiState.ticketUseDate = d ? d.value : uiState.ticketUseDate;
-      showLoadingOverlay(L("티켓 검색 중…", "Searching tickets…"));
-      setTimeout(() => { hideLoadingOverlay(); location.hash = "#/ticket/search"; render(); }, 400);
-    });
-    return; // 티켓 모드는 날짜/인원 팝오버 배선 불필요
-  }
-  app.querySelector("#dateBtn")?.addEventListener("click", () => {
+  const single = uiState.searchDomain === "ticket" || uiState.searchDomain === "tour";
+  const key = uiState.searchDomain === "tour" ? "tourSearchDate" : "ticketUseDate";
+  const sMin = uiState.searchDomain === "tour" ? tourMinBookableF() : minYmd;
+  const mode = single ? "single" : "range";
+  // 전체 화면·바텀시트가 검색 카드(겹침 순서 20) 안에 갇히지 않게 — 열려 있는 동안 body 표시로 위로 올림
+  const lock = (on) => { const m = on && !isWebW(); document.documentElement.style.overflow = m ? "hidden" : ""; document.body.classList.toggle("d-ov-open", m); };
+  // 날짜 칸 — 열 때 지금 값을 임시값으로 복사 · [Apply]로 반영 · 닫으면 취소
+  app.querySelector(single ? "#sDateBtn" : "#dateBtn")?.addEventListener("click", () => {
     uiState.calOpen = !uiState.calOpen; uiState.paxOpen = false;
-    if (uiState.calOpen) uiState.calMonth = calFirstOfMonth(draft.ci || minYmd);
-    rerender();
+    if (uiState.calOpen) {
+      uiState.calTmp = single ? { ci: uiState[key] || "", co: "" } : { ci: draft.ci || "", co: draft.co || "" };
+      uiState.calMonth = calFirstOfMonth(uiState.calTmp.ci || (single ? sMin : minYmd));
+    }
+    lock(uiState.calOpen); rerender();
   });
-  app.querySelector(".cal-prev")?.addEventListener("click", () => { uiState.calMonth = calAddMonths(uiState.calMonth, -1); rerender(); });
-  app.querySelector(".cal-next")?.addEventListener("click", () => { uiState.calMonth = calAddMonths(uiState.calMonth, 1); rerender(); });
-  app.querySelectorAll(".cal-day").forEach((el) => el.addEventListener("click", () => {
-    const day = el.dataset.day;
-    if (!draft.ci || (draft.ci && draft.co) || day <= draft.ci) { draft.ci = day; draft.co = ""; }
-    else { draft.co = day; }
-    rerender();
+  app.querySelector(".cal-prev")?.addEventListener("click", (e) => { e.stopPropagation(); uiState.calMonth = calAddMonths(uiState.calMonth, -1); rerender(); });
+  app.querySelector(".cal-next")?.addEventListener("click", (e) => { e.stopPropagation(); uiState.calMonth = calAddMonths(uiState.calMonth, 1); rerender(); });
+  app.querySelectorAll(".cal-day").forEach((el) => el.addEventListener("click", (e) => {
+    e.stopPropagation(); if (el.disabled) return;
+    const fm = app.querySelector(".fmonths"), keep = fm ? fm.scrollTop : 0;
+    dPickDay(mode, el.dataset.day); rerender();
+    const fm2 = app.querySelector(".fmonths"); if (fm2) fm2.scrollTop = keep; // 전체 화면 스크롤 위치 유지
   }));
-  app.querySelector("#calDone")?.addEventListener("click", () => {
-    if (draft.ci && !draft.co) draft.co = addCalendarDaysYmd(draft.ci, 1) || draft.ci;
-    uiState.calOpen = false; rerender();
+  app.querySelector("#calReset")?.addEventListener("click", (e) => { e.stopPropagation(); uiState.calTmp = { ci: "", co: "" }; rerender(); });
+  app.querySelectorAll("[data-cal-close]").forEach((el) => el.addEventListener("click", (e) => { e.stopPropagation(); uiState.calOpen = false; uiState.calTmp = null; lock(false); rerender(); }));
+  app.querySelector("#calDone")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const t = uiState.calTmp || {};
+    if (single) { if (!t.ci) return; uiState[key] = t.ci; }
+    else { if (!t.ci || !t.co) return; draft.ci = t.ci; draft.co = t.co; }
+    uiState.calOpen = false; uiState.calTmp = null; lock(false); rerender();
   });
-  app.querySelector("#paxBtn")?.addEventListener("click", () => { uiState.paxOpen = !uiState.paxOpen; uiState.calOpen = false; rerender(); });
-  app.querySelectorAll(".pax-step").forEach((btn) => btn.addEventListener("click", () => {
-    const ri = parseInt(btn.dataset.room, 10); const field = btn.dataset.field; const dir = parseInt(btn.dataset.dir, 10);
-    const room = pax.rooms[ri]; if (!room) return;
-    const g = room.adults + room.children;
-    if (field === "adults") { if (dir > 0) { if (g < 8) room.adults++; } else if (room.adults > 1) room.adults--; }
-    else { if (dir > 0) { if (g < 8) { room.children++; room.childAges.push(""); } } else if (room.children > 0) { room.children--; room.childAges.pop(); } }
+  if (single) {
+    app.querySelector("#mainSearch")?.addEventListener("click", () => {
+      uiState.calOpen = false; lock(false);
+      const tour = uiState.searchDomain === "tour";
+      showLoadingOverlay(tour ? L("투어 검색 중…", "Searching tours…") : L("티켓 검색 중…", "Searching tickets…"));
+      setTimeout(() => { hideLoadingOverlay(); location.hash = tour ? "#/tour/search" : "#/ticket/search"; render(); }, 400);
+    });
+    return;
+  }
+  // 인원 — 객실 1개 고정 (라이브 정책) · 임시값 · [Apply]로 반영
+  const r0 = () => (pax.rooms[0] || (pax.rooms[0] = { adults: 2, children: 0, childAges: [] }));
+  app.querySelector("#paxBtn")?.addEventListener("click", () => {
+    uiState.paxOpen = !uiState.paxOpen; uiState.calOpen = false; uiState.paxAgeOpen = null;
+    if (uiState.paxOpen) { const r = r0(); uiState.paxTmp = { adults: r.adults, children: r.children, childAges: [...(r.childAges || [])] }; }
+    lock(uiState.paxOpen); rerender();
+  });
+  app.querySelectorAll(".pax-step").forEach((btn) => btn.addEventListener("click", (e) => {
+    e.stopPropagation(); if (btn.disabled) return;
+    const t = uiState.paxTmp; const field = btn.dataset.field; const dir = parseInt(btn.dataset.dir, 10);
+    const g = t.adults + t.children;
+    if (field === "adults") { if (dir > 0) { if (g < D_ROOM_MAX) t.adults++; } else if (t.adults > 1) t.adults--; }
+    else { if (dir > 0) { if (g < D_ROOM_MAX) { t.children++; t.childAges.push(""); } } else if (t.children > 0) { t.children--; t.childAges.pop(); } }
     rerender();
   }));
-  app.querySelectorAll(".pax-age").forEach((sel) => sel.addEventListener("change", (e) => {
-    const ri = parseInt(e.target.dataset.room, 10); const i = parseInt(e.target.dataset.i, 10);
-    if (pax.rooms[ri]) pax.rooms[ri].childAges[i] = e.target.value;
-  }));
-  app.querySelector(".pax-room-add")?.addEventListener("click", () => { if (pax.rooms.length < 5) pax.rooms.push({ adults: 2, children: 0, childAges: [] }); rerender(); });
-  app.querySelectorAll(".pax-room-del").forEach((btn) => btn.addEventListener("click", () => { const ri = parseInt(btn.dataset.room, 10); if (pax.rooms.length > 1) pax.rooms.splice(ri, 1); rerender(); }));
-  app.querySelector("#paxDone")?.addEventListener("click", () => { uiState.paxOpen = false; rerender(); });
+  app.querySelectorAll("[data-age-sel]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const i = +b.dataset.ageSel; uiState.paxAgeOpen = uiState.paxAgeOpen === i ? null : i; rerender(); }));
+  app.querySelectorAll(".age-opt").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); uiState.paxTmp.childAges[+b.dataset.ageI] = b.dataset.v; uiState.paxAgeOpen = null; rerender(); }));
+  app.querySelectorAll("[data-pax-close]").forEach((el) => el.addEventListener("click", (e) => { e.stopPropagation(); uiState.paxOpen = false; uiState.paxTmp = null; lock(false); rerender(); }));
+  app.querySelector("#paxDone")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const t = uiState.paxTmp;
+    if (t && t.childAges.some((a) => a === "" || a == null)) { uiAlert(L("아동 나이를 모두 선택하세요.", "Please select all child ages.")); return; }
+    if (t) pax.rooms = [{ adults: t.adults, children: t.children, childAges: [...t.childAges] }]; // 객실 1개만
+    uiState.paxOpen = false; uiState.paxTmp = null; lock(false); rerender();
+  });
   app.querySelector("#mainSearch")?.addEventListener("click", () => {
+    pax.rooms = [r0()]; // 예전에 여러 객실로 저장된 값이 있어도 1객실로 (라이브 정책)
     const badAges = pax.rooms.some((r) => r.children > 0 && r.childAges.some((a) => a === "" || a == null));
-    if (badAges) { alert(L("아동 나이를 모두 선택하세요.", "Please select all child ages.")); uiState.paxOpen = true; rerender(); return; }
+    if (badAges) { uiAlert(L("아동 나이를 모두 선택하세요.", "Please select all child ages.")); uiState.paxOpen = true; rerender(); return; }
     if (!draft.co) draft.co = addCalendarDaysYmd(draft.ci, 1) || draft.ci;
     onSearch();
   });
@@ -1154,32 +1574,40 @@ function renderMain(app) {
   if (uiState.heroIdx >= heroes.length) uiState.heroIdx = 0;
   const cur = heroes[uiState.heroIdx];
 
-  const heroInner = cur
-    ? `${cur.pc_image ? `<img src="${escapeHtml(cur.pc_image)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">` : ""}
-       <div style="position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.12),rgba(0,0,0,.5))"></div>
-       <div style="position:relative;z-index:2;max-width:1100px;margin:0 auto;padding:64px 24px 90px;color:#fff">
-         ${cur.subtitle_ko || cur.subtitle_en ? `<div style="font-size:14px;opacity:.9;margin-bottom:8px">${escapeHtml(L(cur.subtitle_ko, cur.subtitle_en))}</div>` : ""}
-         <div style="font-size:32px;font-weight:800;line-height:1.25;white-space:pre-line">${escapeHtml(L(cur.title_ko, cur.title_en))}</div>
-         ${cur.cta_use && (cur.cta_label_ko || cur.cta_label_en) ? `<a href="${escapeHtml(cur.cta_url || "#")}" ${String(cur.cta_url || "").startsWith("http") ? 'target="_blank" rel="noopener"' : ""} style="display:inline-block;margin-top:16px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.65);color:#fff;padding:8px 18px;border-radius:4px;font-size:13px;text-decoration:none">${escapeHtml(L(cur.cta_label_ko, cur.cta_label_en))}</a>` : ""}
+  // 히어로 (D안 — 둥근 사진 · 가운데 문구 · 유리 화살표 · 검색 카드 위 「1 / N」)
+  const heroMedia = cur
+    ? `${cur.pc_image ? `<img src="${escapeHtml(cur.pc_image)}" alt="" onerror="this.style.display='none'">` : ""}<div class="d-hero-ov"></div>
+       <div class="d-hcopy">
+         <div style="display:flex;flex-direction:column;gap:12px;width:100%">${L(cur.title_ko, cur.title_en) ? `<h1 class="d-ht">${escapeHtml(L(cur.title_ko, cur.title_en))}</h1>` : ""}${cur.subtitle_ko || cur.subtitle_en ? `<p class="d-hs">${escapeHtml(L(cur.subtitle_ko, cur.subtitle_en))}</p>` : ""}</div>
+         ${cur.cta_use && (cur.cta_label_ko || cur.cta_label_en) ? `<a class="d-btn-glass" href="${escapeHtml(cur.cta_url || "#")}" ${String(cur.cta_url || "").startsWith("http") ? 'target="_blank" rel="noopener"' : ""}>${escapeHtml(L(cur.cta_label_ko, cur.cta_label_en))} →</a>` : ""}
        </div>
-       ${heroes.length > 1 ? `
-         <button class="hero-prev" style="position:absolute;left:12px;top:44%;transform:translateY(-50%);z-index:3;background:rgba(0,0,0,.4);color:#fff;border:none;border-radius:50%;width:34px;height:34px;cursor:pointer;font-size:18px">‹</button>
-         <button class="hero-next" style="position:absolute;right:12px;top:44%;transform:translateY(-50%);z-index:3;background:rgba(0,0,0,.4);color:#fff;border:none;border-radius:50%;width:34px;height:34px;cursor:pointer;font-size:18px">›</button>
-         <div style="position:absolute;bottom:74px;left:50%;transform:translateX(-50%);z-index:3;display:flex;gap:6px">${heroes.map((_, i) => `<span style="width:8px;height:8px;border-radius:50%;background:${i === uiState.heroIdx ? "#fff" : "rgba(255,255,255,.4)"}"></span>`).join("")}</div>` : ""}`
-    : `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.55);font-size:13px">등록된 히어로 슬라이드가 없습니다 — 어드민 &gt; 화면관리 &gt; 메인관리</div>`;
-
-  const heroHtml = `<div class="main-hero" style="position:relative;height:${cur ? "440px" : "220px"};background:#2b3245;overflow:hidden">${heroInner}</div>`;
-
-  const searchBar = renderSearchBar(pax, uiState.searchDraft, minYmd, L, "-44px auto 0");
+       ${heroes.length > 1 ? `<div class="d-slide-ctl in-hero"><span class="cnt">${uiState.heroIdx + 1} / ${heroes.length}</span></div>` : ""}
+       ${heroes.length > 1 ? `<button class="d-glass prev hero-prev" aria-label="Previous slide"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.0833 5L7.08325 10L12.0833 15"/></svg></button><button class="d-glass next hero-next" aria-label="Next slide"><svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9165 5L12.9165 10L7.9165 15"/></svg></button>` : ""}`
+    : `<div class="d-hero-empty">등록된 히어로 슬라이드가 없습니다 — 어드민 &gt; 화면관리 &gt; 메인관리</div>`;
+  const dom = uiState.searchDomain === "ticket" ? "ticket" : uiState.searchDomain === "tour" ? "tour" : "acc";
+  const itab = (v, label, icon) => `<button type="button" class="d-itab ${dom === v ? "on" : ""}" data-dom="${v}" role="tab" aria-selected="${dom === v}"><span class="box">${icon}</span>${label}</button>`;
+  const searchBar = `<div class="d-search-wrap"><div class="d-search-box">
+      ${heroes.length > 1 ? `<div class="d-slide-ctl"><button class="hero-prev" aria-label="Previous slide"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.0833 5L7.08325 10L12.0833 15"/></svg></button><span class="cnt">${uiState.heroIdx + 1} / ${heroes.length}</span><span class="dots" aria-hidden="true">${heroes.map((_, i) => `<i class="${i === uiState.heroIdx ? "on" : ""}" data-hero-go="${i}"></i>`).join("")}</span><button class="hero-next" aria-label="Next slide"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9165 5L12.9165 10L7.9165 15"/></svg></button></div>` : ""}
+      <div class="d-search">
+        <div class="d-itabs" role="tablist">${itab("acc", "Stays", `<img src="assets/d/ic-tab-stay.png" alt="">`)}${itab("ticket", "Tickets", `<img src="assets/d/ic-bookings.png" alt="">`)}${itab("tour", "Tours", `<img src="assets/d/ic-tab-ticket.png" alt="">`)}</div>
+        <div class="d-sbody">${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0")}</div>
+      </div></div></div>`;
+  const heroHtml = `<section class="d-hero"><div class="d-hero-media main-hero" style="${cur ? "" : "height:220px"}">${heroMedia}</div>`;
 
   const sectionsHtml = mainSectionsHtml(app, L, today);
 
-  app.innerHTML = heroHtml + searchBar + sectionsHtml;
+  app.innerHTML = heroHtml + searchBar + `</section>` + sectionsHtml;
   wireMainSections(app);
+  // 검색 카드 탭 (Stays · Tickets · Tours) — 기존 도메인 선택과 같은 동작
+  app.querySelectorAll(".d-itab").forEach((b) => b.addEventListener("click", () => {
+    const sel = app.querySelector("#domainSel");
+    if (sel) { sel.value = b.dataset.dom; sel.dispatchEvent(new Event("change")); }
+  }));
 
   // 히어로 슬라이더 이벤트
-  app.querySelector(".hero-prev")?.addEventListener("click", () => { uiState.heroIdx = (uiState.heroIdx - 1 + heroes.length) % heroes.length; renderMain(app); });
-  app.querySelector(".hero-next")?.addEventListener("click", () => { uiState.heroIdx = (uiState.heroIdx + 1) % heroes.length; renderMain(app); });
+  app.querySelectorAll("[data-hero-go]").forEach((b) => b.addEventListener("click", () => { uiState.heroIdx = +b.dataset.heroGo; renderMain(app); }));
+  app.querySelectorAll(".hero-prev").forEach((b) => b.addEventListener("click", () => { uiState.heroIdx = (uiState.heroIdx - 1 + heroes.length) % heroes.length; renderMain(app); }));
+  app.querySelectorAll(".hero-next").forEach((b) => b.addEventListener("click", () => { uiState.heroIdx = (uiState.heroIdx + 1) % heroes.length; renderMain(app); }));
   if (cfg.autoplay && heroes.length > 1) {
     window.__heroTimer = setInterval(() => { uiState.heroIdx = (uiState.heroIdx + 1) % heroes.length; renderMain(app); }, Math.max(1, cfg.interval_sec) * 1000);
   }
@@ -1206,7 +1634,7 @@ function renderListing(app, mode) {
   if (mode === "bridge" && !uiState.searchDraft.co) uiState.searchDraft.co = addCalendarDaysYmd(uiState.searchDraft.ci, 1) || uiState.searchDraft.ci;
 
   const fKey = mode === "bridge" ? "bridgeFilter" : "searchFilter";
-  if (!uiState[fKey]) uiState[fKey] = { order: "low", places: [], roomTypes: [] };
+  if (!uiState[fKey]) uiState[fKey] = { order: "low", places: [], roomTypes: [], ptype: "" };
   const f = uiState[fKey];
 
   const rerender = () => renderListing(app, mode);
@@ -1248,20 +1676,14 @@ function renderListing(app, mode) {
     // 수용 필터: 요청 객실 중 최대 인원이 객실 최대 인원 초과 시 제외
     if (reqMax > 0 && room.max_occupancy != null && reqMax > Number(room.max_occupancy)) continue;
     const products = allProducts.filter((p) => p.room_id === room.id && p.visibility !== "N");
-    let best = null;
-    for (const p of products) {
-      const ev = evaluateProductForStay(p, ci, co);
-      if (ev.state !== "ok") continue;
-      if (!best || ev.totalPrice < best.totalPrice) best = { product: p, ev };
-    }
-    if (!best) continue;
-    results.push({ room, place: pl, product: best.product, price: best.ev.totalPrice });
+    roomBestProductsF(products, ci, co).forEach((b) => results.push({ room, place: pl, product: b.product, price: b.price, ptype: b.ptype }));
   }
 
   const placeOptions = [...new Map(results.map((r) => [r.place.id, r.place])).values()];
   const typeOptions = [...new Set(results.map((r) => r.room.room_type_id).filter(Boolean))];
 
   let filtered = results.filter((r) => {
+    if (f.ptype && r.ptype !== f.ptype) return false;
     if (f.places.length && !f.places.includes(r.place.id)) return false;
     if (f.roomTypes.length && !f.roomTypes.includes(r.room.room_type_id)) return false;
     return true;
@@ -1288,14 +1710,14 @@ function renderListing(app, mode) {
     <div style="margin-bottom:22px">
       <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("룸타입", "Room Type")}</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
-        <button class="sf-type-all" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${f.roomTypes.length === 0 ? "#1a1f2e" : "#f0f0ec"};color:${f.roomTypes.length === 0 ? "#fff" : "#555"}">${L("전체", "All")}</button>
+        <button class="sf-type-all" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${f.roomTypes.length === 0 ? "#161b25" : "#f0f0ec"};color:${f.roomTypes.length === 0 ? "#fff" : "#555"}">${L("전체", "All")}</button>
         ${typeOptions
-          .map((tid) => { const on = f.roomTypes.includes(tid); return `<button class="sf-type" data-id="${escapeHtml(tid)}" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${on ? "#a68a5b" : "#f0f0ec"};color:${on ? "#fff" : "#555"}">${escapeHtml(roomTypeName.get(tid) || tid)}</button>`; })
+          .map((tid) => { const on = f.roomTypes.includes(tid); return `<button class="sf-type" data-id="${escapeHtml(tid)}" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${on ? "#161b25" : "#f0f0ec"};color:${on ? "#fff" : "#555"}">${escapeHtml(roomTypeName.get(tid) || tid)}</button>`; })
           .join("")}
       </div>
     </div>`;
   const resetBtn = `<button id="sfReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button>`;
-  const filterPanel = `<aside style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${mode === "search" ? orderPanel + placePanel : ""}${typePanel}${resetBtn}</aside>`;
+  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${mode === "search" ? orderPanel + ptypePanelF(f.ptype, "sf-ptype", L) + placePanel : ptypePanelF(f.ptype, "sf-ptype", L)}${typePanel}${resetBtn}</div></aside>`;
 
   // 결과 카드 — canonical 카드(productCardHtml)
   const maps = facilityMaps();
@@ -1304,12 +1726,12 @@ function renderListing(app, mode) {
     ? filtered.map((r) => productCardHtml(r.place, r.room, r.product, maps, bedById)).join("")
     : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${L("조건에 맞는 예약 가능한 객실이 없습니다.", "No available rooms match your search.")}</div>`;
 
-  const title = mode === "bridge" ? L("전체 숙소", "Accommodation") : L("검색 결과", "Search Result");
+  const title = mode === "bridge" ? L("전체 숙소", "Stays") : L("검색 결과", "Search Result");
   app.innerHTML = topBar + `
     <div style="max-width:1100px;margin:24px auto 60px;padding:0 24px">
-      <h1 style="font-size:22px;font-weight:800;color:#1a1f2e;margin:0 0 4px">${escapeHtml(title)}</h1>
-      <p style="font-size:12.5px;color:#7c3aed;margin:0 0 20px">${L("로그인 회원은 회원 전용가로 예약할 수 있습니다.", "Signed-in members get member-only rates.")}</p>
-      <div style="display:flex;gap:24px;align-items:flex-start">
+      <h1 style="font-size:22px;font-weight:800;color:#161b25;margin:0 0 4px">${escapeHtml(title)}</h1>
+      <p style="font-size:12.5px;color:#743ba3;margin:0 0 20px">${L("로그인 회원은 회원 전용가로 예약할 수 있습니다.", "Signed-in members get member-only rates.")}</p>
+      <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start">
         ${filterPanel}
         <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
           <div style="font-size:13px;color:#888">${L("총", "Total")} ${filtered.length}${L("건", "")}</div>
@@ -1321,6 +1743,7 @@ function renderListing(app, mode) {
   // 이벤트
   wireTop();
   app.querySelectorAll(".sf-order").forEach((el) => el.addEventListener("change", () => { f.order = el.value; rerender(); }));
+  app.querySelectorAll(".sf-ptype").forEach((el) => el.addEventListener("change", () => { f.ptype = el.value; rerender(); }));
   app.querySelector(".sf-place-all")?.addEventListener("change", () => { f.places = []; rerender(); });
   app.querySelectorAll(".sf-place").forEach((el) => el.addEventListener("change", () => {
     const id = el.value;
@@ -1335,14 +1758,14 @@ function renderListing(app, mode) {
     else f.roomTypes = [...f.roomTypes, id];
     rerender();
   }));
-  app.querySelector("#sfReset")?.addEventListener("click", () => { uiState[fKey] = { order: "low", places: [], roomTypes: [] }; rerender(); });
+  app.querySelector("#sfReset")?.addEventListener("click", () => { uiState[fKey] = { order: "low", places: [], roomTypes: [], ptype: "" }; rerender(); });
   // canonical 카드 이벤트: 상세보기 + 이미지 이전/다음
   app.querySelectorAll(".js-open-rd").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); openRoomDetail(btn.getAttribute("data-product-id")); }));
   app.querySelectorAll(".js-book-card").forEach((card) => card.addEventListener("click", () => startBooking(card.getAttribute("data-product-id"), { loading: true })));
   const cardImgStep = (id, delta) => {
     const products = loadJson(STORAGE_PRODUCTS, []); const rooms = loadJson(STORAGE_ROOMS, []);
     const pr = products.find((x) => x.id === id); const room = rooms.find((r) => r.id === pr?.room_id);
-    const n = roomImages(room).length; if (!n) return;
+    const n = cardImagesF(pr, room).length; if (!n) return;
     uiState.cardImgIdx[id] = ((uiState.cardImgIdx[id] || 0) + delta + n) % n; rerender();
   };
   app.querySelectorAll("[data-pc-prev]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); cardImgStep(btn.getAttribute("data-pc-prev"), -1); }));
@@ -1389,7 +1812,7 @@ function renderBridge(app, category) {
   // Rooms — 선택 숙소 상품 → 예약가능 최저가 + Order/RoomType 필터
   const roomTypes = loadJson(STORAGE_ROOM_TYPES, []);
   const roomTypeName = new Map(roomTypes.map((rt) => [rt.id, rt.name]));
-  if (!uiState.bridgeFilter) uiState.bridgeFilter = { order: "low", roomTypes: [] };
+  if (!uiState.bridgeFilter) uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: "" };
   const bf = uiState.bridgeFilter;
   const allRooms = loadJson(STORAGE_ROOMS, []);
   const allProducts = loadJson(STORAGE_PRODUCTS, []);
@@ -1399,18 +1822,11 @@ function renderBridge(app, category) {
     if (room.place_id !== selectedPlace.id || room.visibility === "HIDE") continue;
     if (reqMax > 0 && room.max_occupancy != null && reqMax > Number(room.max_occupancy)) continue;
     const products = allProducts.filter((p) => p.room_id === room.id && p.visibility !== "N");
-    let best = null;
-    for (const p of products) {
-      const ev = evaluateProductForStay(p, ci, co);
-      if (ev.state !== "ok") continue;
-      if (!best || ev.totalPrice < best.totalPrice) best = { product: p, ev };
-    }
-    if (!best) continue;
-    results.push({ room, place: selectedPlace, product: best.product });
+    roomBestProductsF(products, ci, co).forEach((b) => results.push({ room, place: selectedPlace, product: b.product, price: b.price, ptype: b.ptype }));
   }
   const typeOptions = [...new Set(results.map((r) => r.room.room_type_id).filter(Boolean))];
-  let filtered = results.filter((r) => !bf.roomTypes.length || bf.roomTypes.includes(r.room.room_type_id));
-  const priceOf = (r) => evaluateProductForStay(r.product, ci, co).totalPrice;
+  let filtered = results.filter((r) => (!bf.roomTypes.length || bf.roomTypes.includes(r.room.room_type_id)) && (!bf.ptype || r.ptype === bf.ptype));
+  const priceOf = (r) => r.price;
   filtered.sort((a, b) => (bf.order === "high" ? priceOf(b) - priceOf(a) : priceOf(a) - priceOf(b)));
 
   const orderPanel = `
@@ -1423,11 +1839,11 @@ function renderBridge(app, category) {
     <div style="margin-bottom:22px">
       <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("룸타입", "Room Type")}</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
-        <button class="bf-type-all" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${bf.roomTypes.length === 0 ? "#1a1f2e" : "#f0f0ec"};color:${bf.roomTypes.length === 0 ? "#fff" : "#555"}">${L("전체", "All")}</button>
-        ${typeOptions.map((tid) => { const on = bf.roomTypes.includes(tid); return `<button class="bf-type" data-id="${escapeHtml(tid)}" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${on ? "#a68a5b" : "#f0f0ec"};color:${on ? "#fff" : "#555"}">${escapeHtml(roomTypeName.get(tid) || tid)}</button>`; }).join("")}
+        <button class="bf-type-all" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${bf.roomTypes.length === 0 ? "#161b25" : "#f0f0ec"};color:${bf.roomTypes.length === 0 ? "#fff" : "#555"}">${L("전체", "All")}</button>
+        ${typeOptions.map((tid) => { const on = bf.roomTypes.includes(tid); return `<button class="bf-type" data-id="${escapeHtml(tid)}" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${on ? "#161b25" : "#f0f0ec"};color:${on ? "#fff" : "#555"}">${escapeHtml(roomTypeName.get(tid) || tid)}</button>`; }).join("")}
       </div>
     </div>`;
-  const filterPanel = `<aside style="flex:0 0 200px;width:200px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${orderPanel}${typePanel}<button id="bfReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button></aside>`;
+  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 200px;width:200px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${orderPanel}${ptypePanelF(bf.ptype, "bf-ptype", L)}${typePanel}<button id="bfReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button></div></aside>`;
   const listHtml = filtered.length
     ? filtered.map((r) => productCardHtml(r.place, r.room, r.product, maps, bedById)).join("")
     : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${L("조건에 맞는 예약 가능한 객실이 없습니다.", "No available rooms match your search.")}</div>`;
@@ -1456,9 +1872,9 @@ function renderBridge(app, category) {
         </div>` : ""}
       </section>
       <section id="sec-rooms" class="sec-rooms">
-        <div style="padding:16px 0 4px"><h2 style="font-size:20px;font-weight:800;color:#1a1f2e;margin:0">${escapeHtml(t("navRooms"))}</h2></div>
+        <div style="padding:16px 0 4px"><h2 style="font-size:20px;font-weight:800;color:#161b25;margin:0">${escapeHtml(t("navRooms"))}</h2></div>
         ${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "8px 0 0", { hideDomain: true })}
-        <div style="display:flex;gap:24px;align-items:flex-start;margin-top:20px">
+        <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start;margin-top:20px">
           ${filterPanel}
           <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
             <div style="font-size:13px;color:#888">${L("총", "Total")} ${filtered.length}${L("건", "")}</div>
@@ -1495,6 +1911,7 @@ function renderBridge(app, category) {
   });
   // Rooms 필터
   app.querySelectorAll(".bf-order").forEach((el) => el.addEventListener("change", () => { bf.order = el.value; renderBridge(app, category); }));
+  app.querySelectorAll(".bf-ptype").forEach((el) => el.addEventListener("change", () => { bf.ptype = el.value; renderBridge(app, category); }));
   app.querySelector(".bf-type-all")?.addEventListener("click", () => { bf.roomTypes = []; renderBridge(app, category); });
   app.querySelectorAll(".bf-type").forEach((el) => el.addEventListener("click", () => {
     const id = el.dataset.id;
@@ -1502,14 +1919,14 @@ function renderBridge(app, category) {
     else bf.roomTypes = [...bf.roomTypes, id];
     renderBridge(app, category);
   }));
-  app.querySelector("#bfReset")?.addEventListener("click", () => { uiState.bridgeFilter = { order: "low", roomTypes: [] }; renderBridge(app, category); });
+  app.querySelector("#bfReset")?.addEventListener("click", () => { uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: "" }; renderBridge(app, category); });
   // 카드 이벤트
   app.querySelectorAll(".js-open-rd").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); openRoomDetail(btn.getAttribute("data-product-id")); }));
   app.querySelectorAll(".js-book-card").forEach((card) => card.addEventListener("click", () => startBooking(card.getAttribute("data-product-id"), { loading: true })));
   const cardImgStep = (id, delta) => {
     const products = loadJson(STORAGE_PRODUCTS, []); const rooms = loadJson(STORAGE_ROOMS, []);
     const pr = products.find((x) => x.id === id); const room = rooms.find((r) => r.id === pr?.room_id);
-    const n = roomImages(room).length; if (!n) return;
+    const n = cardImagesF(pr, room).length; if (!n) return;
     uiState.cardImgIdx[id] = ((uiState.cardImgIdx[id] || 0) + delta + n) % n; renderBridge(app, category);
   };
   app.querySelectorAll("[data-pc-prev]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); cardImgStep(btn.getAttribute("data-pc-prev"), -1); }));
@@ -1596,19 +2013,9 @@ function renderPlaceLayer() {
       <h3>${escapeHtml(t("facilityTitle"))}</h3>
       ${groupedFacilitiesHtml(place.facility_ids, maps)}`;
   } else if (uiState.placeLayer.tab === "policy") {
-    const feeNotes = Array.isArray(place.extra_fee_notes)
-      ? place.extra_fee_notes.filter((n) => n && (n.en || n.zh))
-      : [];
-    const feeTitle = uiState.lang === "en" ? "Extra Fees" : "추가요금";
-    const feeHtml = feeNotes.length
-      ? `<hr /><h3>${escapeHtml(feeTitle)}</h3><ul class="ft-extra-fee">${feeNotes
-          .map((n) => `<li>${escapeHtml(n.en || n.zh)}</li>`)
-          .join("")}</ul>`
-      : "";
     body.innerHTML = `
       <h3>${escapeHtml(t("policyTitle"))}</h3>
-      ${richTextOrParagraph(localizeField(place, "policy_html") || place.policy_html, t("noPolicy"))}
-      ${feeHtml}`;
+      ${richTextOrParagraph(localizeField(place, "policy_html") || place.policy_html, t("noPolicy"))}`;
   } else {
     body.innerHTML = `
       <h3>${escapeHtml(t("locationTitle"))}</h3>
@@ -1629,10 +2036,98 @@ function renderPlaceLayer() {
 }
 
 /* ─── Room Detail Modal ─── */
-function openRoomDetail(productId) {
+function openRoomDetail(productId, opt) {
   uiState.roomDetail.open = true;
   uiState.roomDetail.productId = productId || "";
+  uiState.roomDetail.pkgQty = Object.assign({}, (opt && opt.pkgQty) || {}); // 패키지 티켓 선택(팝업 안)
+  uiState.roomDetail.fromBooking = !!(opt && opt.fromBooking); // 예약 페이지 [티켓 변경]에서 열었는지
+  uiState.roomDetail.gIdx = 0; uiState.roomDetail.tab = ""; uiState.roomDetail.barOpen = false;
   renderRoomDetailModal();
+}
+const PKG_NO_LIMIT_MAX_F = 20;
+/** 패키지 상세 팝업 사진 — 썸네일 → 객실 사진 → 결합 티켓 사진 (중복 제거 · 장수 제한 없음 · PO 11-26) */
+function rdPkgImagesF(product, room) {
+  const out = [];
+  const add = (m) => { const u = m && (m.data_url || m.url); if (u && !out.includes(u)) out.push(u); };
+  (product.pkg_thumb || []).forEach(add);
+  roomImages(room).forEach(add);
+  const tps = loadTicketProducts();
+  [...new Set((product.pkg_tickets || []).map((it) => it.ticket_product_id))].forEach((id) => {
+    const tp = tps.find((x) => x.id === id); if (!tp) return;
+    ["thumb_meta", "hero_meta", "image_meta", "hero_image_meta"].forEach((k) => (tp[k] || []).forEach(add));
+  });
+  return out;
+}
+/** 패키지 상세 팝업 하단 고정 — 선택 내역(객실 고정 + 티켓) · 합계 · 예약 버튼 */
+function rdPkgBarHtml(product, L) {
+  const ci = uiState.searchDraft && uiState.searchDraft.ci, co = uiState.searchDraft && uiState.searchDraft.co;
+  const opts = pkgOptionsF(product, ci || "", co || "");
+  const q = uiState.roomDetail.pkgQty || {};
+  const ev = ci && co ? evaluateProductForStay(product, ci, co) : null;
+  const room = ev && ev.state === "ok" ? ev.totalPrice : null;
+  const nights = ev && ev.nights ? ev.nights.length : 0;
+  const lines = opts.filter((o) => (q[o.idx] || 0) > 0);
+  const n = lines.reduce((s, o) => s + q[o.idx], 0);
+  const tk = lines.reduce((s, o) => s + o.sell * q[o.idx], 0);
+  const open = !!uiState.roomDetail.barOpen;
+  // 검색 조건 (PO 11-26) — 펼친 목록 객실 줄 아래 + 접힌 요약 줄 앞
+  const rms = (uiState.search && uiState.search.rooms) || [];
+  const ad = rms.reduce((a, r) => a + (r.adults || 0), 0), chd = rms.reduce((a, r) => a + (r.children || 0), 0);
+  const wd = (y) => { const d = new Date(y + "T00:00:00"); return isNaN(d) ? "" : (uiState.lang === "en" ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["일", "월", "화", "수", "목", "금", "토"])[d.getDay()]; };
+  const nTx = `${nights}${L("박", nights > 1 ? " nights" : " night")}`;
+  const condFull = ci && co ? `${ci} (${wd(ci)}) → ${co.slice(5)} (${wd(co)}) · ${nTx} · ${L("성인", "Adults")} ${ad} · ${L("아동", "Children")} ${chd}${rms.length > 1 ? ` · ${L("객실", "Rooms")} ${rms.length}` : ""}` : "";
+  const condShort = ci && co ? `📅 ${ci.slice(5)} → ${co.slice(5)} · ${nTx} · ` : "";
+  return `<div class="rd-pkg-bar ${open ? "open" : ""}">
+      ${open ? `<div class="rd-bar-list">
+        <div class="rd-bar-line fixed"><span>🏨 ${L("객실", "Room")} 1 × ${nights || "-"}${L("박", " night(s)")} <em>${L("고정", "fixed")}</em>${condFull ? `<small class="rd-bar-cond">${escapeHtml(condFull)}</small>` : ""}</span><b>${room != null ? formatWon(room) : "-"}</b></div>
+        ${lines.map((o) => `<div class="rd-bar-line"><span>🎫 ${escapeHtml(pkgOptNameF(o, L))} × ${q[o.idx]}</span><b>${formatWon(o.sell * q[o.idx])}</b><button type="button" data-bar-del="${o.idx}" aria-label="삭제">✕</button></div>`).join("") || `<div class="rd-bar-line muted"><span>🎫 ${L("티켓을 1장 이상 골라 주세요", "Choose at least 1 ticket")}</span></div>`}
+      </div>` : ""}
+      <div class="rd-bar-main">
+        <button type="button" class="rd-bar-tg">${L("선택 내역", "Selections")} ${open ? "▼" : "▲"}</button>
+        <div class="rd-bar-sum">${escapeHtml(condShort)}${L("객실", "Room")} ${room != null ? formatWon(room) : L("날짜 선택 필요", "set dates")} · ${L("티켓", "Tickets")} ${n}${L("장", "")} ${formatWon(tk)}</div>
+        <div class="rd-bar-sum2">
+          <div><span>${gnbIco("cal", 16)}${ci && co ? `${ci.slice(5).replace("-", ".")} ~ ${co.slice(5).replace("-", ".")}` : L("날짜 선택 필요", "Set dates")}</span><b>${room != null ? formatWon(room) : "-"}</b></div>
+          <div><span>${gnbIco("ticket", 16)}${L(`티켓 ${n}장`, `${n} Ticket${n === 1 ? "" : "s"}`)}</span><b>${formatWon(tk)}</b></div>
+        </div>
+        <div class="rd-bar-total"><span>${L("합계", "Total")}</span><b>${room != null ? formatWon(room + tk) : formatWon(tk)}</b></div>
+      </div>
+    </div>`;
+}
+/** 객실 상세 팝업 — 패키지 티켓 고르기 영역 */
+function rdPkgPickHtml(product, L) {
+  const ci = uiState.searchDraft && uiState.searchDraft.ci, co = uiState.searchDraft && uiState.searchDraft.co;
+  const opts = pkgOptionsF(product, ci || "", co || "");
+  const q = uiState.roomDetail.pkgQty || {};
+  const max = (o) => (o.limit == null ? PKG_NO_LIMIT_MAX_F : o.limit);
+  const ev = ci && co ? evaluateProductForStay(product, ci, co) : null;
+  const room = ev && ev.state === "ok" ? ev.totalPrice : null;
+  const tk = opts.reduce((s, o) => s + o.sell * (q[o.idx] || 0), 0);
+  const n = opts.reduce((s, o) => s + (q[o.idx] || 0), 0);
+  return `<section class="rd-sec rd-pkg" id="rd-sec-pkg">
+      <h4 class="rd-pkg-title">🎫 ${L("티켓 선택", "Choose your tickets")}</h4>
+      <p class="rd-pkg-note">${L("티켓을 1장 이상 골라야 예약할 수 있습니다. 티켓 없이 묵으려면 룸온리 상품을 선택해 주세요.", "Choose at least 1 ticket. To stay without tickets, choose a room-only rate.")}</p>
+      <div class="pkg-pick">${(() => { // 티켓 상품 단위로 묶음 (프런트 티켓 상세와 같은 방식 · PO 11-26) — 경고 문구 삭제(정책서 안내로)
+        if (!opts.length) return `<p class="rd-pkg-note">${L("지금 고를 수 있는 티켓이 없습니다.", "No tickets are available now.")}</p>`;
+        const order = [], by = new Map();
+        opts.forEach((o) => { if (!by.has(o.tp.id)) { by.set(o.tp.id, []); order.push(o.tp.id); } by.get(o.tp.id).push(o); });
+        const vl = (o) => `${o.spec.use_start_date || "-"} ~ ${o.spec.use_end_date || "-"}`;
+        return order.map((tid) => {
+          const g = by.get(tid), same = g.every((o) => vl(o) === vl(g[0]));
+          return `<div class="pkg-grp">
+            <div class="pkg-grp-h"><span class="pkg-grp-nm">${escapeHtml((uiState.lang === "zh" && g[0].tp.name_zh) || g[0].tp.name_en || "")}</span>${same ? `<span class="pkg-grp-vl">${L("사용기간", "Valid")} ${escapeHtml(vl(g[0]))}</span>` : ""}</div>
+            ${g.map((o) => { const v = q[o.idx] || 0; return `<div class="pkg-pick-row" data-pkg-i="${o.idx}">
+              <div class="pkg-pick-info">
+                <div class="pkg-pick-name">${escapeHtml(pkgOptNameF(o, L))}${o.limit != null ? ` <span class="pkg-pick-lim">${L("최대", "Max")} ${o.limit}${L("장", "")}</span>` : ""}</div>
+                ${same ? "" : `<div class="pkg-pick-meta">${L("사용기간", "Valid")} ${escapeHtml(vl(o))}</div>`}
+              </div>
+              <div class="pkg-pick-price">${formatWon(o.sell)}</div>
+              <div class="pkg-step"><button type="button" data-pkg-d="-1" ${v <= 0 ? "disabled" : ""}>−</button><span class="pkg-q${v > 0 ? " on" : ""}">${v}</span><button type="button" data-pkg-d="1" ${v >= max(o) ? "disabled" : ""}>+</button></div>
+            </div>`; }).join("")}
+          </div>`;
+        }).join("");
+      })()}</div>
+      <p class="rd-pkg-err" id="rdPkgErr" style="display:none"></p>
+    </section>`;
 }
 
 function renderRoomDetailModal() {
@@ -1661,19 +2156,27 @@ function renderRoomDetailModal() {
   const bedById = loadBedMap();
   const maps    = facilityMaps();
 
-  document.getElementById("rdRoomName").textContent    = room.room_name || room.room_code || "";
-  document.getElementById("rdProductName").textContent = (uiState.lang === "zh" && product.name_zh) || product.name_en || product.name || "";
+  const isPkgP = isPkgProduct(product);
+  const Lr = (ko, en) => (uiState.lang === "en" ? en : ko);
+  const pName = (uiState.lang === "zh" && product.name_zh) || product.name_en || product.name || "";
+  const rn = document.getElementById("rdRoomName");
+  rn.textContent = isPkgP ? "" : (room.room_name || room.room_code || ""); // 패키지 = 상품명 한 줄 + [패키지] (객실명 줄 삭제 · PO 11-26)
+  rn.style.display = isPkgP ? "none" : "";
+  document.getElementById("rdProductName").innerHTML = escapeHtml(pName) + (isPkgP ? ` <span class="rd-pkg-badge">${Lr("패키지", "Package")}</span>` : "");
+  document.getElementById("roomDetailModal").classList.toggle("rd-is-pkg", isPkgP);
+  document.getElementById("roomDetailModal").classList.toggle("rd-is-room", !isPkgP); // 룸온리 = 라이브 모양 (PO 11-26)
 
-  /* 갤러리: 첫 장 풀와이드 + 나머지 2열 그리드 */
+  /* 갤러리: 큰 사진 1장 + 작은 사진 줄(좌우 넘김) · 누르면 전체 화면 — 패키지 · 룸온리 공통 (룸온리 통일 PO 11-26 (가)) */
   const imgs = roomImages(room);
   const gal  = document.getElementById("rdGallery");
-  if (imgs.length) {
-    const gridImgs = imgs.slice(0, 5)
-      .map((im) => `<img src="${escapeHtml(im.data_url)}" alt="" />`)
-      .join("");
-    gal.innerHTML = `<div class="rd-gallery-grid">${gridImgs}</div>`;
-  } else {
-    gal.innerHTML = `<div class="rd-gallery-empty">No Image</div>`;
+  const pkgImgs = isPkgP ? rdPkgImagesF(product, room) : imgs.map((im) => im.data_url).filter(Boolean);
+  {
+    if (uiState.roomDetail.gIdx == null || uiState.roomDetail.gIdx >= pkgImgs.length) uiState.roomDetail.gIdx = 0;
+    const gi = uiState.roomDetail.gIdx;
+    gal.innerHTML = pkgImgs.length ? `<div class="rdg">
+        <div class="rdg-main" id="rdgMain"><img src="${escapeHtml(pkgImgs[gi])}" alt=""><span class="rdg-cnt">${gi + 1} / ${pkgImgs.length}</span><span class="rdg-zoom">⤢ ${Lr("크게 보기", "View")}</span></div>
+        <div class="rdg-strip"${pkgImgs.length < 2 ? ' style="display:none"' : ""}><button type="button" class="rdg-arr" data-gdir="-1">‹</button><div class="rdg-thumbs" id="rdgThumbs">${pkgImgs.map((u, i) => `<img src="${escapeHtml(u)}" data-gi="${i}" class="${i === gi ? "on" : ""}" alt="">`).join("")}</div><button type="button" class="rdg-arr" data-gdir="1">›</button></div>
+      </div>` : `<div class="rd-gallery-empty">No Image</div>`;
   }
 
   /* 기본 정보 (Information) — 객실유형 · 인원 · 크기 · 침대 (객실특징·엑스트라베드 폐기) */
@@ -1701,16 +2204,32 @@ function renderRoomDetailModal() {
     </li>
   `;
 
-  /* ─ 객실 설명 (최상단, 콘텐츠=객실 통일 v1.3) — INFORMATION 위에 렌더 ─ */
-  const roomDescHtml =
-    (uiState.lang === "zh" && room.description_zh) || room.description_en || room.description_zh || "";
+  /* ─ 객실 설명 (최상단, 콘텐츠=객실 통일 v1.3) — INFORMATION 위에 렌더 · 패키지는 패키지 설명(관리자 입력) ─ */
+  const roomDescHtml = isPkgP
+    ? ((uiState.lang === "zh" && product.pkg_desc_zh) || product.pkg_desc_en || "")
+    : ((uiState.lang === "zh" && room.description_zh) || room.description_en || room.description_zh || "");
   const descEl = document.getElementById("rdDesc");
   if (descEl) {
-    if (String(roomDescHtml).trim()) {
-      descEl.innerHTML = `<h3 class="rd-section-title">Room Description</h3><div class="rd-desc-body">${richTextOrParagraph(roomDescHtml, "")}</div>`;
+    if (isPkgP) { // 패키지 = 설명 영역 항상 맨 위 (PO 11-26)
+      descEl.innerHTML = `<h3 class="rd-section-title">${Lr("패키지 설명", "Package Description")}</h3><div class="rd-desc-body">${String(roomDescHtml).trim() ? richTextOrParagraph(roomDescHtml, "") : "-"}</div>`;
+      descEl.style.display = "";
+    } else if (String(roomDescHtml).trim()) {
+      descEl.innerHTML = `<h3 class="rd-section-title">${isPkgP ? "Package Description" : "Room Description"}</h3><div class="rd-desc-body">${richTextOrParagraph(roomDescHtml, "")}</div>`;
       descEl.style.display = "";
     } else { descEl.innerHTML = ""; descEl.style.display = "none"; }
   }
+
+  const infoTitle = document.getElementById("rdInfoTitle");
+  if (infoTitle) infoTitle.textContent = isPkgP ? Lr("객실 정보", "Room Info") : "Information"; // 패키지 = Room Info (PO 11-26)
+  /* 룸온리 = 사진 아래에 객실 설명 · Information (오른쪽 = 객실 정책 · 안내 · 시설) — PO 11-26 (가) */
+  const infoBox = document.querySelector("#roomDetailModal .rd-aside > .rd-info-box");
+  if (!isPkgP) {
+    const dRaw = (uiState.lang === "zh" && room.description_zh) || room.description_en || room.description_zh || "";
+    const rows = [[Lr("객실유형", "Type"), rtName || "-"], [Lr("인원", "Occupancy"), Lr(`기준 ${room.standard_occupancy ?? "-"}명 / 최대 ${room.max_occupancy ?? "-"}명`, `Base ${room.standard_occupancy ?? "-"} / Max ${room.max_occupancy ?? "-"}`)], [Lr("침대", "Bed type"), bedLine(room, bedById)], [Lr("크기", "Size"), sizeText]];
+    gal.insertAdjacentHTML("beforeend", `<div class="rd-left-info rd-live-info">${String(dRaw).trim() ? `<div class="rd-live-blk"><h3 class="rd-live-h">Description</h3><div class="rd-live-desc">${richTextOrParagraph(dRaw, "")}</div></div>` : ""}<div class="rd-live-blk"><h3 class="rd-live-h">Information</h3><dl class="rd-live-kv">${rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl></div></div>`);
+    if (descEl) descEl.style.display = "none";
+    if (infoBox) infoBox.style.display = "none";
+  } else if (infoBox) infoBox.style.display = "";
 
   /* ─ 섹션 목록 구성 (데이터 없으면 섹션 자체 미생성) — 상품 콘텐츠 폐지, 모두 객실에서 ─ */
   const rdSections = [];
@@ -1749,14 +2268,27 @@ function renderRoomDetailModal() {
 
   /* ─ 섹션 콘텐츠 ─ (섹션 점프 내비게이션은 제거 — 콘텐츠가 아래 전부 노출됨) */
   const svc = document.getElementById("rdServices");
-  svc.innerHTML = rdSections
-    .map((s) =>
-      `<section id="${escapeHtml(s.id)}" class="rd-sec">
-        <h4 class="rd-sec-title">${escapeHtml(s.label)}</h4>
-        ${s.html}
-      </section>`
-    )
-    .join("");
+  if (isPkgP) gal.insertAdjacentHTML("beforeend", rdPkgPickHtml(product, Lr)); // 티켓 선택 = 왼쪽 사진 아래(넓은 칸) · PO 11-26
+  if (isPkgP) { // 오른쪽 = 패키지 안내 · 패키지 정책(관리자 입력). 시설 탭 삭제 · 원래 객실·티켓 안내 글은 보여 주지 않음 (PO 11-26)
+    const tx = (k) => (uiState.lang === "zh" && product[`pkg_${k}_html_zh`]) || product[`pkg_${k}_html_en`] || "";
+    const tabs = [["guide", Lr("패키지 안내", "Package Guide"), richTextOrParagraph(tx("guide"), "-")], ["policy", Lr("패키지 정책", "Package Policy"), richTextOrParagraph(tx("policy"), "-")]];
+    const cur = tabs.some((t) => t[0] === uiState.roomDetail.tab) ? uiState.roomDetail.tab : "guide";
+    rdSections.length = 0;
+    svc.innerHTML = `<div class="rd-tabs">${tabs.map((t) => `<button type="button" class="rd-tab ${t[0] === cur ? "on" : ""}" data-rdtab="${t[0]}">${escapeHtml(t[1])}</button>`).join("")}</div>
+      <div class="rd-tab-body">${(tabs.find((t) => t[0] === cur) || tabs[0])[2]}</div>`;
+  } else { // 룸온리 = 라이브와 같은 탭 카드 (PO 11-26)
+    const ci0 = uiState.searchDraft && uiState.searchDraft.ci;
+    const cxl = ci0 ? cancelSummaryLine(product, ci0, todayKstYmd())
+      : (product.cancel_policy_type === PRODUCT_CANCEL_POLICY.FREE_N_DAYS ? Lr(`체크인 ${(parseInt(product.cancel_free_days_before, 10) || 0) + 1}일 전 23:59까지 무료취소 · 이후 환불불가`, `Free cancellation until 23:59, ${(parseInt(product.cancel_free_days_before, 10) || 0) + 1} days before check-in. Non-refundable after.`) : Lr("취소 및 환불불가", "Non-refundable"));
+    const pick = (id) => (rdSections.find((x) => x.id === id) || {}).html || "";
+    const tabs = [["policy", "Policy", `${pick("rd-sec-room-policy") ? `<h4 class="rd-live-th">Room Policy</h4>${pick("rd-sec-room-policy")}<hr class="rd-live-hr">` : ""}<h4 class="rd-live-th">Cancellation policy</h4><p>${escapeHtml(cxl)}</p>`]];
+    if (pick("rd-sec-room-guide")) tabs.push(["guide", "Guide", `<h4 class="rd-live-th">Room Guide</h4>${pick("rd-sec-room-guide")}`]);
+    if (pick("rd-sec-facilities")) tabs.push(["fac", "Facilities", pick("rd-sec-facilities")]);
+    const cur = tabs.some((t) => t[0] === uiState.roomDetail.tab) ? uiState.roomDetail.tab : "policy";
+    svc.innerHTML = `<div class="rd-tabs">${tabs.map((t) => `<button type="button" class="rd-tab ${t[0] === cur ? "on" : ""}" data-rdtab="${t[0]}">${t[1]}</button>`).join("")}</div>
+      <div class="rd-tab-body rd-live-card">${(tabs.find((t) => t[0] === cur) || tabs[0])[2]}</div>`;
+    svc.querySelectorAll("[data-rdtab]").forEach((b) => (b.onclick = () => { uiState.roomDetail.tab = b.getAttribute("data-rdtab"); renderRoomDetailModal(); }));
+  }
 
   modal.classList.remove("hidden");
   backdrop.classList.remove("hidden");
@@ -1768,7 +2300,59 @@ function renderRoomDetailModal() {
   };
   document.getElementById("rdClose").onclick   = close;
   backdrop.onclick = close;
-  document.getElementById("rdSelectRoom").onclick = () => {
+  const foot = document.querySelector("#roomDetailModal .rd-foot");
+  foot.querySelector(".rd-pkg-bar")?.remove();
+  foot.classList.toggle("rd-foot-pkg", isPkgP);
+  if (isPkgP) {
+    foot.insertAdjacentHTML("afterbegin", rdPkgBarHtml(product, Lr));
+    foot.querySelector(".rd-bar-tg").onclick = () => { uiState.roomDetail.barOpen = !uiState.roomDetail.barOpen; renderRoomDetailModal(); };
+    foot.querySelectorAll("[data-bar-del]").forEach((b) => (b.onclick = () => { (uiState.roomDetail.pkgQty || {})[b.getAttribute("data-bar-del")] = 0; renderRoomDetailModal(); }));
+    svc.querySelectorAll("[data-rdtab]").forEach((b) => (b.onclick = () => { uiState.roomDetail.tab = b.getAttribute("data-rdtab"); renderRoomDetailModal(); }));
+  }
+  if (pkgImgs.length) {
+    const go = (i) => { uiState.roomDetail.gIdx = (i + pkgImgs.length) % pkgImgs.length; const m = gal.querySelector("#rdgMain img"); if (m) m.src = pkgImgs[uiState.roomDetail.gIdx]; const c = gal.querySelector(".rdg-cnt"); if (c) c.textContent = `${uiState.roomDetail.gIdx + 1} / ${pkgImgs.length}`; gal.querySelectorAll("#rdgThumbs img").forEach((t) => t.classList.toggle("on", Number(t.dataset.gi) === uiState.roomDetail.gIdx)); gal.querySelector(`#rdgThumbs img[data-gi="${uiState.roomDetail.gIdx}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); };
+    gal.querySelectorAll("#rdgThumbs img").forEach((t) => (t.onclick = () => go(Number(t.dataset.gi))));
+    gal.querySelectorAll("[data-gdir]").forEach((b) => (b.onclick = () => go(uiState.roomDetail.gIdx + Number(b.dataset.gdir))));
+    const mainImg = gal.querySelector("#rdgMain");
+    if (mainImg) mainImg.onclick = () => trLightbox(pkgImgs, uiState.roomDetail.gIdx);
+  }
+  const condEl = document.getElementById("rdCond");
+  if (condEl) {
+    if (isPkgP) { condEl.innerHTML = ""; condEl.style.display = "none"; }
+    else {
+      const sd = uiState.searchDraft && uiState.searchDraft.ci ? uiState.searchDraft : (uiState.search || {});
+      const rms = (uiState.search && uiState.search.rooms) || [];
+      const ad = rms.reduce((a, r) => a + (r.adults || 0), 0), ch = rms.reduce((a, r) => a + (r.children || 0), 0);
+      const wd = (y) => { const d = new Date(y + "T00:00:00"); return isNaN(d) ? "" : (uiState.lang === "en" ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["일", "월", "화", "수", "목", "금", "토"])[d.getDay()]; };
+      const nights = sd.ci && sd.co ? Math.round((new Date(sd.co) - new Date(sd.ci)) / 86400000) : 0;
+      condEl.innerHTML = sd.ci && sd.co
+        ? `<div class="rd-cond-l">📅 ${escapeHtml(sd.ci)} (${wd(sd.ci)}) → ${escapeHtml(sd.co)} (${wd(sd.co)}) · ${nights}${Lr("박", nights > 1 ? " nights" : " night")}</div>
+           <div class="rd-cond-l">👥 ${Lr("성인", "Adults")} ${ad} · ${Lr("아동", "Children")} ${ch} &nbsp;·&nbsp; 🛏 ${Lr("객실", "Rooms")} ${rms.length || 1}</div>`
+        : `<div class="rd-cond-l rd-cond-none">📅 ${Lr("날짜를 선택해 주세요", "Please select your dates")}</div>`;
+      condEl.style.display = "";
+    }
+  }
+  const selBtn = document.getElementById("rdSelectRoom");
+  selBtn.textContent = isPkgP ? (uiState.roomDetail.fromBooking ? Lr("티켓 변경 적용", "Apply tickets") : Lr("선택", "Select")) : "Select Room";
+  if (isPkgP) {
+    gal.querySelectorAll(".rd-pkg .pkg-pick-row").forEach((row) => row.querySelectorAll("[data-pkg-d]").forEach((btn) => btn.addEventListener("click", () => {
+      const ci = uiState.searchDraft && uiState.searchDraft.ci, co = uiState.searchDraft && uiState.searchDraft.co;
+      const o = pkgOptionsF(product, ci || "", co || "").find((x) => String(x.idx) === row.getAttribute("data-pkg-i"));
+      const q = uiState.roomDetail.pkgQty || (uiState.roomDetail.pkgQty = {});
+      const mx = o.limit == null ? PKG_NO_LIMIT_MAX_F : o.limit;
+      q[o.idx] = Math.max(0, Math.min(mx, (q[o.idx] || 0) + parseInt(btn.getAttribute("data-pkg-d"), 10)));
+      const sc = gal.closest(".rd-left") || gal.parentElement; const top = sc ? sc.scrollTop : 0; renderRoomDetailModal(); if (sc) sc.scrollTop = top;
+    })));
+  }
+  selBtn.onclick = () => {
+    if (isPkgP) {
+      const q = uiState.roomDetail.pkgQty || {};
+      if (!Object.values(q).some((v) => v > 0)) { const er = document.getElementById("rdPkgErr"); er.textContent = Lr("티켓을 1장 이상 골라 주세요.", "Choose at least 1 ticket."); er.style.display = "block"; er.scrollIntoView({ block: "nearest" }); return; }
+      if (uiState.roomDetail.fromBooking && uiState.booking && uiState.booking.productId === product.id) { // 예약 페이지에서 연 경우 — 입력한 투숙자 정보는 그대로, 티켓만 바꿈
+        uiState.booking.pkgQty = Object.assign({}, q); close(); render(); return;
+      }
+      const qq = Object.assign({}, q); close(); startBooking(product.id, { pkgQty: qq }); return;
+    }
     close();
     startBooking(product.id);
   };
@@ -1820,51 +2404,78 @@ function ensureTicketFrontSeed() {
     address_en: ADDR, address_zh: "",
   });
   localStorage.setItem(STORAGE_TICKET_CATEGORIES, JSON.stringify([
-    { id: "tc_waterpark", code: "TC-001", name_ko: "워터파크", name_en: "Water Park", name_zh: "水上乐园", parent_id: null, order: 1, ...catC("Water Park", "#38bdf8", "High1 Water World — open-type tickets, free use within the valid period.") },
-    { id: "tc_ski", code: "TC-002", name_ko: "스키", name_en: "Ski", name_zh: "滑雪", parent_id: null, order: 2, hero_image_meta: [{ data_url: svgPh("Ski", "#6366f1") }] },
-    { id: "tc_ski_lift", code: "TC-003", name_ko: "리프트권", name_en: "Lift Pass", name_zh: "缆车票", parent_id: "tc_ski", order: 1, ...catC("Ski Lift Pass", "#6366f1", "High1 ski lift pass. 4-hour / 7-hour / day.") },
-    { id: "tc_ski_rental", code: "TC-004", name_ko: "장비렌탈", name_en: "Equipment Rental", name_zh: "器材租赁", parent_id: "tc_ski", order: 2, ...catC("Ski Equipment Rental", "#8b5cf6", "Ski/board equipment rental.") },
-    { id: "tc_meal", code: "TC-005", name_ko: "식사권", name_en: "Meal Voucher", name_zh: "餐券", parent_id: null, order: 3, ...catC("Meal Voucher", "#f59e0b", "Resort dining meal vouchers.") },
-    { id: "tc_gondola", code: "TC-006", name_ko: "곤돌라", name_en: "Gondola", name_zh: "观光缆车", parent_id: null, order: 4, ...catC("Gondola", "#10b981", "Sightseeing gondola round-trip.") },
+    { id: "tc_ski", code: "TC-001", name_ko: "스키", name_en: "Ski", name_zh: "滑雪", parent_id: null, order: 1, hero_image_meta: [{ data_url: svgPh("Ski", "#6366f1") }] },
+    { id: "tc_ski_lift", code: "TC-002", name_ko: "리프트권", name_en: "Lift Pass", name_zh: "缆车票", parent_id: "tc_ski", order: 1, ...catC("Ski Lift Pass", "#6366f1", "High1 ski resort lift pass. Peak / off season, 4-hour / 7-hour / all-day.") },
+    { id: "tc_ski_rental", code: "TC-003", name_ko: "렌탈", name_en: "Equipment Rental", name_zh: "器材租赁", parent_id: "tc_ski", order: 2, ...catC("Ski Equipment Rental", "#8b5cf6", "Ski/board equipment rental. 4-hour / 7-hour / all-day, adult / child.") },
+    { id: "tc_waterpark", code: "TC-004", name_ko: "워터파크", name_en: "Water Park", name_zh: "水上乐园", parent_id: null, order: 2, ...catC("Water Park", "#38bdf8", "High1 Waterworld — peak / off / middle season.") },
+    { id: "tc_facility", code: "TC-005", name_ko: "부대시설", name_en: "Facilities", name_zh: "附属设施", parent_id: null, order: 3, ...catC("Facilities", "#f59e0b", "Resort facilities — Korean sauna & jjimjilbang.") },
+    { id: "tc_untango", code: "TC-006", name_ko: "운탄고도", name_en: "Untangodo", name_zh: "运炭高道", parent_id: null, order: 4, ...catC("High1 Cable Car", "#10b981", "Untangodo High1 Cable Car — round trip.") },
   ]));
-  const WW = { s: "2026-07-10", e: "2026-08-30" }, SKI = { s: "2026-12-01", e: "2027-02-28" };
   const specs = [];
-  const add = (cid, pass, cat, ptype, base, aPrice, cPrice, use) => specs.push(
-    { id: "s_" + cid + "1", coupon_id: cid, pass_name: pass, category: cat, product_type: ptype, level: 1, level_name: "대인", coupon_name: `${base}(대인)`, price: aPrice, discount_target: "", use_start_date: use.s, use_end_date: use.e, active: true },
-    { id: "s_" + cid + "2", coupon_id: cid, pass_name: pass, category: cat, product_type: ptype, level: 2, level_name: "소인", coupon_name: `${base}(소인)`, price: cPrice, discount_target: "", use_start_date: use.s, use_end_date: use.e, active: true });
-  add("DBO", "OAT_26성수기_얼리_워터월드(플레이스토리)", "워터파크", "", "워터월드 종일권_성수기", 40000, 35000, WW);
-  add("DBR", "OAT_26성수기_얼리_워터월드(티브리지)", "워터파크", "", "워터월드 종일권_성수기", 40000, 35000, WW);
-  add("DBT", "OAT_26성수기_얼리_워터월드(스마트인피니)", "워터파크", "", "워터월드 종일권_성수기", 40000, 35000, WW);
-  add("DBQ", "OAT_26성수기_워터월드_4시간권", "워터파크", "", "워터월드 4시간권", 30000, 26000, WW);
-  add("DBW", "OAT_26성수기_워터월드_7시간권", "워터파크", "", "워터월드 7시간권", 36000, 31000, WW);
-  add("SVC", "OAT_26시즌_스키리프트_4시간권", "스키", "리프트권", "스키 리프트 4시간권", 45000, 34000, SKI);
-  add("SVZ", "OAT_26시즌_스키리프트_7시간권", "스키", "리프트권", "스키 리프트 7시간권", 55000, 40000, SKI);
-  add("SVA", "OAT_26시즌_스키리프트_종일권", "스키", "리프트권", "스키 리프트 종일권", 65000, 48000, SKI);
-  add("RSA", "OAT_26시즌_장비렌탈_4시간권", "스키", "장비렌탈", "스키 장비렌탈 4시간권", 25000, 20000, SKI);
-  add("RSC", "OAT_26시즌_장비렌탈_7시간권", "스키", "장비렌탈", "스키 장비렌탈 7시간권", 30000, 24000, SKI);
-  add("RSF", "OAT_26시즌_장비렌탈_종일권", "스키", "장비렌탈", "스키 장비렌탈 종일권", 38000, 30000, SKI);
-  // 곤돌라 왕복권 — 성인(대인) 전용 티켓 (아동 레벨 없음)
-  specs.push({ id: "s_GDO1", coupon_id: "GDO", pass_name: "OAT_곤돌라_왕복권", category: "곤돌라", product_type: "", level: 1, level_name: "대인", coupon_name: "곤돌라 왕복권(대인)", price: 18000, discount_target: "", use_start_date: "2026-07-01", use_end_date: "2026-12-31", active: true });
+  const addSpec = (cid, pass, cat, ptype, rows) => rows.forEach((r) => specs.push(
+    { id: "s_" + cid + "_" + r.level, coupon_id: cid, pass_name: pass, category: cat, product_type: ptype, level: r.level, level_name: r.pt, coupon_name: r.name, price: r.price, discount_target: "", use_start_date: r.us, use_end_date: r.ue, active: true }));
+  // 리프트(DET) — level=코드 내 상품 구분 인덱스(성인/아동 아님). 성수기 LV.1~3 / 비수기 전반 LV.4~6 / 비수기 후반 LV.7~9.
+  addSpec("DET", "OAT_외국인_리프트", "스키", "리프트권", [
+    { level: 1, pt: "", name: "4 hour lift pass (peak season)", price: 41902, us: "2026-12-18", ue: "2027-01-31" },
+    { level: 2, pt: "", name: "7 hour lift pass (peak season)", price: 50512, us: "2026-12-18", ue: "2027-01-31" },
+    { level: 3, pt: "", name: "All day lift pass (peak season)", price: 63714, us: "2026-12-18", ue: "2027-01-31" },
+    { level: 4, pt: "", name: "4 hour lift pass (off season)", price: 35916, us: "2026-11-15", ue: "2026-12-17" },
+    { level: 5, pt: "", name: "7 hour lift pass (off season)", price: 43296, us: "2026-11-15", ue: "2026-12-17" },
+    { level: 6, pt: "", name: "All day lift pass (off season)", price: 54612, us: "2026-11-15", ue: "2026-12-17" },
+    { level: 7, pt: "", name: "4 hour lift pass (off season)", price: 35916, us: "2027-02-01", ue: "2027-03-31" },
+    { level: 8, pt: "", name: "7 hour lift pass (off season)", price: 43296, us: "2027-02-01", ue: "2027-03-31" },
+    { level: 9, pt: "", name: "All day lift pass (off season)", price: 54612, us: "2027-02-01", ue: "2027-03-31" },
+  ]);
+  addSpec("DEU", "OAT_외국인_렌탈", "스키", "렌탈", [
+    { level: 1, pt: "", name: "4-hour equipment rental (Adult)", price: 14391, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 2, pt: "", name: "4-hour equipment rental (Child)", price: 11193, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 3, pt: "", name: "7-hour equipment rental (Adult)", price: 19721, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 4, pt: "", name: "7-hour equipment rental (Child)", price: 14391, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 5, pt: "", name: "All-day equipment rental (Adult)", price: 28782, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 6, pt: "", name: "All-day equipment rental (Child)", price: 21853, us: "2026-09-01", ue: "2027-03-31" },
+  ]);
+  addSpec("DF4", "OAT_외국인_워터월드", "워터파크", "", [
+    { level: 1, pt: "", name: "Waterworld (Adult / winter peak)", price: 26568, us: "2026-12-18", ue: "2027-03-01" },
+    { level: 2, pt: "", name: "Waterworld (Child / winter peak)", price: 22632, us: "2026-12-18", ue: "2027-03-01" },
+    { level: 3, pt: "", name: "Waterworld (Adult / off season)", price: 22632, us: "2026-10-19", ue: "2026-12-17" },
+    { level: 4, pt: "", name: "Waterworld (Child / off season)", price: 19188, us: "2026-10-19", ue: "2026-12-17" },
+    { level: 5, pt: "", name: "Waterworld (Adult / middle season)", price: 31488, us: "2026-09-01", ue: "2026-10-18" },
+    { level: 6, pt: "", name: "Waterworld (Child / middle season)", price: 26076, us: "2026-09-01", ue: "2026-10-18" },
+  ]);
+  addSpec("DF6", "OAT_외국인_사우나", "부대시설", "", [
+    { level: 1, pt: "", name: "Valley Condo Korean Sauna (Adult)", price: 6150, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 2, pt: "", name: "Valley Condo Korean Sauna (Child)", price: 4100, us: "2026-09-01", ue: "2027-03-31" },
+  ]);
+  addSpec("DER", "OAT_외국인_케이블카", "운탄고도", "", [
+    { level: 1, pt: "", name: "High1 Cable car (Adult)", price: 9922, us: "2026-09-01", ue: "2027-03-31" },
+    { level: 2, pt: "", name: "High1 Cable car (Child)", price: 7938, us: "2026-09-01", ue: "2027-03-31" },
+  ]);
   localStorage.setItem(STORAGE_COUPON_SPECS, JSON.stringify(specs));
   localStorage.setItem(STORAGE_TICKET_MARGIN, JSON.stringify({
     categories: {
-      "워터파크": { type: "amount", value: "4000" },
       "스키>리프트권": { type: "rate", value: "10" },
-      "스키>장비렌탈": { type: "amount", value: "3000" },
-      "곤돌라": { type: "amount", value: "2000" },
+      "스키>렌탈": { type: "amount", value: "3000" },
+      "워터파크": { type: "amount", value: "4000" },
+      "부대시설": { type: "amount", value: "2000" },
+      "운탄고도": { type: "amount", value: "2000" },
     },
-    overrides: { DBQ: { type: "amount", value: "3000" } },
+    overrides: {},
   }));
-  const SW = { sale_start_date: "2026-07-01", sale_end_date: "2026-08-25" }, SS = { sale_start_date: "2026-07-01", sale_end_date: "2027-02-20" };
-  // 상품 이미지 = 썸네일만. 히어로·상세는 뎁스(S17) 소유.
+  // 상품 이미지 = 썸네일만. 히어로·상세는 뎁스(S17) 소유. 오픈형 취소=레벨별 사용종료일 기준.
   const pimg = (label, color) => ({ thumb_meta: [{ data_url: svgPh(label, color) }] });
-  const mk = (o) => Object.assign({ id: "p_" + o.product_code, visibility: "Y", date_mode: "open", cancel_policy: [{ base: "3plus", penalty: 0 }, { base: "today", penalty: 100 }], created_at: T, updated_at: T }, o);
+  const mk = (o) => Object.assign({ id: "p_" + o.product_code, visibility: "Y", date_mode: "open", cutoff: { n: 0, unit: "day", time: "23:59" }, cancel_policy: [{ base: "end", penalty: 0 }], created_at: T, updated_at: T }, o);
   localStorage.setItem(STORAGE_TICKET_PRODUCTS, JSON.stringify([
-    mk({ product_code: "PR-T0001", name_en: "Water World Day Pass (Peak/Early)", name_zh: "水世界一日通票（旺季/早鸟）", category_1: "워터파크", category_2: "", spec_coupon_id: "DBO", ...SW, cutoff: { n: 1, unit: "day", time: "23:59" }, ...pimg("Water World Day Pass", "#38bdf8") }),
-    mk({ product_code: "PR-T0002", name_en: "Water World 4-Hour Pass", name_zh: "水世界4小时票", category_1: "워터파크", category_2: "", spec_coupon_id: "DBQ", ...SW, cutoff: { n: 0, unit: "hour", time: "23:59" }, ...pimg("Water World 4-Hour", "#0ea5e9") }),
-    mk({ product_code: "PR-T0003", name_en: "Ski Lift Day Pass", name_zh: "滑雪缆车一日券", category_1: "스키", category_2: "리프트권", spec_coupon_id: "SVA", ...SS, cutoff: { n: 1, unit: "day", time: "18:00" }, ...pimg("Ski Lift Day Pass", "#6366f1") }),
-    mk({ product_code: "PR-T0004", name_en: "Ski Equipment Rental (Day)", name_zh: "滑雪装备租赁（全日）", category_1: "스키", category_2: "장비렌탈", spec_coupon_id: "RSF", ...SS, cutoff: { n: 1, unit: "day", time: "18:00" }, ...pimg("Ski Equipment Rental", "#8b5cf6") }),
-    mk({ product_code: "PR-T0005", name_en: "Gondola Round Trip", name_zh: "观光缆车往返", category_1: "곤돌라", category_2: "", spec_coupon_id: "GDO", sale_start_date: "2026-07-01", sale_end_date: "2026-12-31", cutoff: { n: 0, unit: "hour", time: "23:59" }, ...pimg("Gondola Round Trip", "#10b981") }),
+    mk({ product_code: "PR-T0001", name_en: "Ski Lift Pass (Peak Season)", name_zh: "滑雪缆车票（旺季）", category_1: "스키", category_2: "리프트권", spec_coupon_id: "DET", spec_levels: [1, 2, 3], sale_start_date: "2026-09-01", sale_end_date: "2027-01-31", ...pimg("Peak Season Lift", "#6366f1") }),
+    mk({ product_code: "PR-T0002", name_en: "Ski Lift Pass (Off Season · Early)", name_zh: "滑雪缆车票（平季·前段）", category_1: "스키", category_2: "리프트권", spec_coupon_id: "DET", spec_levels: [4, 5, 6], sale_start_date: "2026-09-01", sale_end_date: "2026-12-17", ...pimg("Off Season Lift (Early)", "#818cf8") }),
+    mk({ product_code: "PR-T0003", name_en: "Ski Lift Pass (Off Season · Late)", name_zh: "滑雪缆车票（平季·后段）", category_1: "스키", category_2: "리프트권", spec_coupon_id: "DET", spec_levels: [7, 8, 9], sale_start_date: "2026-09-01", sale_end_date: "2027-03-31", ...pimg("Off Season Lift (Late)", "#a5b4fc") }),
+    mk({ product_code: "PR-T0004", name_en: "Ski Equipment Rental (4-Hour)", name_zh: "滑雪装备租赁（4小时）", category_1: "스키", category_2: "렌탈", spec_coupon_id: "DEU", spec_levels: [1, 2], sale_start_date: "2026-09-01", sale_end_date: "2027-03-31", ...pimg("4-Hour Rental", "#8b5cf6") }),
+    mk({ product_code: "PR-T0005", name_en: "Ski Equipment Rental (7-Hour)", name_zh: "滑雪装备租赁（7小时）", category_1: "스키", category_2: "렌탈", spec_coupon_id: "DEU", spec_levels: [3, 4], sale_start_date: "2026-09-01", sale_end_date: "2027-03-31", ...pimg("7-Hour Rental", "#a78bfa") }),
+    mk({ product_code: "PR-T0006", name_en: "Ski Equipment Rental (All-Day)", name_zh: "滑雪装备租赁（全日）", category_1: "스키", category_2: "렌탈", spec_coupon_id: "DEU", spec_levels: [5, 6], sale_start_date: "2026-09-01", sale_end_date: "2027-03-31", ...pimg("All-Day Rental", "#743ba3") }),
+    mk({ product_code: "PR-T0007", name_en: "Waterworld (Winter Peak)", name_zh: "水世界（冬季旺季）", category_1: "워터파크", category_2: "", spec_coupon_id: "DF4", spec_levels: [1, 2], sale_start_date: "2026-09-01", sale_end_date: "2027-03-01", ...pimg("Waterworld Peak", "#38bdf8") }),
+    mk({ product_code: "PR-T0008", name_en: "Waterworld (Off Season)", name_zh: "水世界（平季）", category_1: "워터파크", category_2: "", spec_coupon_id: "DF4", spec_levels: [3, 4], sale_start_date: "2026-09-01", sale_end_date: "2026-12-17", ...pimg("Waterworld Off", "#0ea5e9") }),
+    mk({ product_code: "PR-T0009", name_en: "Waterworld (Middle Season)", name_zh: "水世界（中间季）", category_1: "워터파크", category_2: "", spec_coupon_id: "DF4", spec_levels: [5, 6], sale_start_date: "2026-09-01", sale_end_date: "2026-10-18", ...pimg("Waterworld Middle", "#0284c7") }),
+    mk({ product_code: "PR-T0010", name_en: "Valley Condo Korean Sauna", name_zh: "溪谷公寓韩式桑拿", category_1: "부대시설", category_2: "", spec_coupon_id: "DF6", spec_levels: [1, 2], sale_start_date: "2026-09-01", sale_end_date: "2027-03-31", ...pimg("Korean Sauna", "#f59e0b") }),
+    mk({ product_code: "PR-T0011", name_en: "High1 Cable Car", name_zh: "High1 缆车", category_1: "운탄고도", category_2: "", spec_coupon_id: "DER", spec_levels: [1, 2], sale_start_date: "2026-09-01", sale_end_date: "2027-03-31", ...pimg("High1 Cable Car", "#10b981") }),
   ]));
   // 데모 티켓 추천 섹션(메인) — 티켓 섹션이 없을 때만
   try {
@@ -1873,6 +2484,22 @@ function ensureTicketFrontSeed() {
       secs.push({ id: "sec_ticket_demo", type: "ticket", title_ko: "인기 티켓", title_en: "Popular Tickets", subtitle_ko: "워터파크·스키 추천 상품", subtitle_en: "Water Park & Ski picks", visible: true, viewall_use: true, ticket_mode: "auto", ticket_sort: "price", ticket_cats: [], ticket_product_ids: [], order: 90 });
       localStorage.setItem(STORAGE_MAIN_SECTION, JSON.stringify(secs));
     }
+  } catch (e) {}
+}
+
+/* 데모 티켓 주문 1건 — 티켓 주문이 없을 때만 생성(숙소 데모 예약과 형평). PC·모바일 동일 데이터·공유 localStorage. */
+function ensureDemoTicketOrder() {
+  try {
+    if (loadTicketCoupons().length) return; // 발급쿠폰이 하나라도 있으면 스킵(멱등). 주문만 있고 쿠폰 없는 stale 상태는 자가복구(데모 발급)
+    const prods = loadTicketProducts(); if (!prods.length) return;
+    const gmap = specGroupsMap();
+    const pick = (code) => prods.find((p) => p.product_code === code);
+    const cart = [];
+    const p1 = pick("PR-T0001"); if (p1) { const r = productRows(p1, gmap); if (r.length) cart.push({ product_id: p1.id, level: r[0].level, qty: 2 }); }
+    const p2 = pick("PR-T0007"); if (p2) { const r = productRows(p2, gmap); if (r.length) cart.push({ product_id: p2.id, level: r[0].level, qty: 1 }); }
+    if (!cart.length) return;
+    const res = createTicketOrder(cart, { first: "Sophie", last: "Martin", email: "demo@high1.com", phone: "010-1234-5678", nationality: "KR" });
+    const orders = loadTicketOrders(); const o = orders.find((x) => x.order_no === res.order.order_no); if (o) { o.demo = true; saveTicketOrders(orders); } // 로그인 이메일 무관 노출(마이페이지 필터 o.demo)
   } catch (e) {}
 }
 
@@ -1888,37 +2515,102 @@ function specGroupsMap() {
 }
 function ticketTopCats() { return loadTicketCategories().filter((c) => !c.parent_id).sort((a, b) => (a.order || 0) - (b.order || 0)); }
 function ticketCatByKo(ko) { return loadTicketCategories().find((c) => c.name_ko === ko && !c.parent_id); }
-/** 판매기간·노출·스펙 Cascade 기준 노출 여부 (오늘 기준) */
+/** 카테고리 체인 노출 여부 — 1뎁스 미노출 시 하위 2뎁스·상품 강제 미노출(Cascade) */
+function ticketCatChainVisible(p) {
+  const cats = loadTicketCategories();
+  const c1 = cats.find((c) => !c.parent_id && c.name_ko === p.category_1);
+  if (c1 && c1.visibility === "N") return false;
+  if (p.category_2) { const c2 = cats.find((c) => c.parent_id === (c1 && c1.id) && c.name_ko === p.category_2); if (c2 && c2.visibility === "N") return false; }
+  return true;
+}
+/** 판매기간·노출·스펙·카테고리 Cascade 기준 노출 여부 (오늘 기준) */
 function ticketVisibleNow(p, gmap) {
   const g = gmap.get(p.spec_coupon_id); if (!g || !g.active) return false;
   if (p.visibility === "N") return false;
+  if (!ticketCatChainVisible(p)) return false;
   const today = todayKstYmd();
   if (p.sale_start_date && today < p.sale_start_date) return false;
   if (p.sale_end_date && today > p.sale_end_date) return false;
   return true;
 }
-/** 선택 사용일이 상품 사용기간에 포함되는지 (사용일 미선택이면 통과) */
+/** 상품에 선택된 레벨(spec_levels) 행만 반환. 레거시(미지정)면 코드 전체 레벨. 이 행들이 프런트 옵션이 된다. */
+function productRows(p, gmap) {
+  const g = (gmap || specGroupsMap()).get(p.spec_coupon_id);
+  if (!g || !g.rows.length) return [];
+  if (Array.isArray(p.spec_levels) && p.spec_levels.length) return g.rows.filter((r) => p.spec_levels.includes(r.level));
+  return g.rows;
+}
+/** 선택 사용일이 상품 사용기간에 포함되는지 (사용일 미선택이면 통과) — 선택 레벨 중 하나라도 포함 가능하면 통과 */
 function ticketUsableOn(p, gmap, date) {
   if (!date) return true;
-  const g = gmap.get(p.spec_coupon_id); if (!g || !g.rows.length) return false;
-  const r = g.rows[0];
-  return (!r.use_start_date || date >= r.use_start_date) && (!r.use_end_date || date <= r.use_end_date);
+  const rows = productRows(p, gmap); if (!rows.length) return false;
+  return rows.some((r) => (!r.use_start_date || date >= r.use_start_date) && (!r.use_end_date || date <= r.use_end_date));
 }
 /** 레벨별 판매가 = 입금가 + 쿠폰ID 마진 */
 function ticketLevelSell(spec, margin) { return computeSellPriceFront(spec.price, margin.type, margin.value); }
 function ticketMinPrice(p, gmap) {
-  const g = gmap.get(p.spec_coupon_id); if (!g || !g.rows.length) return 0;
+  const rows = productRows(p, gmap); if (!rows.length) return 0;
   const margin = getTicketMarginFront(p.spec_coupon_id);
-  return Math.min(...g.rows.map((r) => ticketLevelSell(r, margin)));
+  return Math.min(...rows.map((r) => ticketLevelSell(r, margin)));
 }
 function ticketImg(p) { const pk = (a) => (a && a[0] && a[0].data_url) || ""; return pk(p.thumb_meta) || pk(p.hero_meta) || pk(p.hero_image_meta) || pk(p.image_meta) || ""; }
-/** 예약 가능 인원 라벨 — 스펙 레벨(1=성인·2=아동)로 판단. 성인 전용 티켓도 있음. */
-function ticketPaxLabel(g, L) {
-  const lv = new Set((g && g.rows ? g.rows : []).map((r) => r.level));
+
+/* ═══ 패키지 (룸온리 + 티켓 결합) — 2026-11-25 · 패키지-정책서 v0.1 + PO 11-25 결정 ═══
+ * 숙소 = 룸온리와 같은 재고·요금·취소 규정 / 티켓 = 어드민 상품.pkg_tickets (원래 티켓 상품 상태를 따름)
+ * 티켓 마진: 상품 개별 > 패키지 마스터(2뎁스 > 1뎁스) > [가정] 티켓 마진 */
+const STORAGE_PKG_MARGIN_F = "high1_pkg_margin_master_v1";
+function isPkgProduct(p) { return !!p && p.product_type === "PACKAGE"; }
+/** 티켓 마진 — 상품 개별 > 패키지 쿠폰ID > 패키지 2뎁스 > 1뎁스 > 일반 티켓 마진 (어드민 getPkgTicketMargin과 동일 · 11-25 구조) */
+function pkgTicketMarginF(it) {
+  if (it.margin_source === "manual" && (it.margin_type === "amount" || it.margin_type === "rate")) return { type: it.margin_type, value: String(it.margin_value ?? "") };
+  const raw = (ldJson(STORAGE_PKG_MARGIN_F, {}) || {}).tickets || {};
+  const t = raw.categories || raw.overrides ? { categories: raw.categories || {}, overrides: raw.overrides || {} } : { categories: raw, overrides: {} };
+  if (isMarginEntryF(t.overrides[it.coupon_id])) return { type: t.overrides[it.coupon_id].type, value: String(t.overrides[it.coupon_id].value ?? "") };
+  const k2 = it.cat1 && it.cat2 ? `${it.cat1}>${it.cat2}` : "";
+  if (k2 && isMarginEntryF(t.categories[k2])) return { type: t.categories[k2].type, value: String(t.categories[k2].value ?? "") };
+  if (it.cat1 && isMarginEntryF(t.categories[it.cat1])) return { type: t.categories[it.cat1].type, value: String(t.categories[it.cat1].value ?? "") };
+  return getTicketMarginFront(it.coupon_id);
+}
+/** 패키지에서 고를 수 있는 티켓 — 티켓 상품이 노출·판매 중이고 한도 0이 아닌 것. fits = 숙박 기간과 사용기간이 겹치는지(안 겹치면 경고만) */
+function pkgOptionsF(product, ci, co) {
+  if (!isPkgProduct(product)) return [];
+  const gmap = specGroupsMap();
+  const tps = loadTicketProducts();
+  return (product.pkg_tickets || []).map((it, idx) => {
+    const tp = tps.find((x) => x.id === it.ticket_product_id);
+    if (!tp || !ticketVisibleNow(tp, gmap)) return null;
+    if (String(it.limit) === "0") return null;
+    const g = gmap.get(it.coupon_id);
+    const spec = g && g.rows.find((r) => r.level === it.level);
+    if (!spec) return null;
+    const m = pkgTicketMarginF(it);
+    const lim = String(it.limit ?? "") === "" ? null : parseInt(it.limit, 10);
+    const fits = !ci || !co || ((!spec.use_end_date || spec.use_end_date >= ci) && (!spec.use_start_date || spec.use_start_date <= co));
+    return { idx, it, tp, spec, sell: computeSellPriceFront(spec.price, m.type, m.value), deposit: Number(spec.price) || 0, limit: lim, fits };
+  }).filter(Boolean);
+}
+/** 패키지 티켓 표시 이름 — 쿠폰명(예: High1 Cable car (Adult)) 우선, 없으면 상품명 · 레벨 */
+function pkgOptNameF(o, L) { return (o.spec && o.spec.coupon_name) || pkgOptLabelF(o, L); }
+function pkgMinTicketF(opts) { return opts.length ? Math.min(...opts.map((o) => o.sell)) : 0; }
+function pkgOptLabelF(o, L) { const lv = ticketLevelLabel(o.it.level, o.spec.level_name, L); return `${(uiState.lang === "zh" && o.tp.name_zh) || o.tp.name_en || ""}${lv ? " · " + lv : ""}`; }
+/** 패키지 예약의 쿠폰 (order_no = 숙소 예약번호) */
+function pkgCouponsF(code) { return loadTicketCoupons().filter((c) => c.pkg_resv_code === code); }
+/** 티켓 사용 상태 — 미사용 / 일부사용 / 사용완료 (취소 쿠폰 제외) */
+function pkgUseStateF(code, L) {
+  const act = pkgCouponsF(code).filter((c) => c.status !== "CANCELLED");
+  if (!act.length) return { key: "cx", label: L("티켓 취소", "Tickets cancelled") };
+  const used = act.filter((c) => c.status === "USED").length;
+  if (!used) return { key: "none", label: L("티켓 미사용", "Tickets unused") };
+  if (used === act.length) return { key: "all", label: L("티켓 사용완료", "Tickets all used") };
+  return { key: "part", label: L("티켓 일부사용", "Tickets partly used") };
+}
+/** 예약 가능 인원 라벨 — 선택 레벨의 구분(level_name 성인/아동)으로 판단. 성인 전용 티켓도 있음. */
+function ticketPaxLabel(rows, L) {
+  const set = new Set((rows || []).map((r) => r.level_name));
   const parts = [];
-  if (lv.has(1)) parts.push(L("성인", "Adult"));
-  if (lv.has(2)) parts.push(L("아동", "Child"));
-  return `${parts.join("·") || L("성인", "Adult")} ${L("예약가능", "available")}`;
+  if (set.has("성인") || set.has("대인")) parts.push(L("성인", "Adult"));
+  if (set.has("아동") || set.has("소인")) parts.push(L("아동", "Child"));
+  return parts.length ? `${parts.join("·")} ${L("예약가능", "available")}` : L("예약가능", "Available");
 }
 function ticketGallery(p) { const a = []; (p.hero_meta || []).forEach((m) => m.data_url && a.push(m.data_url)); (p.thumb_meta || []).forEach((m) => m.data_url && a.push(m.data_url)); (p.image_meta || []).forEach((m) => m.data_url && a.push(m.data_url)); return a.length ? a : ((p.hero_image_meta || []).map((m) => m.data_url).filter(Boolean)); }
 function ticketCatImgFront(c) { return (c && c.hero_image_meta && c.hero_image_meta[0] && c.hero_image_meta[0].data_url) || ""; }
@@ -1943,8 +2635,9 @@ function ticketCardHtml(p, gmap, L) {
   const catLabel = cat.name_en || p.category_1;
   const img = ticketImg(p);
   const min = ticketMinPrice(p, gmap);
-  const useP = g && g.rows.length ? `${g.rows[0].use_start_date} ~ ${g.rows[0].use_end_date}` : "";
-  const lvls = g ? g.rows.map((r) => escapeHtml(r.level_name)).join(" · ") : "";
+  const rows = productRows(p, gmap);
+  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "";
+  const lvls = rows.map((r) => escapeHtml(r.coupon_name)).join(" · ");
   return `<article class="tkf-hcard" data-tid="${escapeHtml(p.id)}">
     <div class="tkf-hcard-img">${img ? `<img src="${escapeHtml(img)}" alt="">` : `<div class="tkf-noimg">No Image</div>`}</div>
     <div class="tkf-hcard-body">
@@ -1961,16 +2654,128 @@ ${/* ZH(name_zh) 미노출 — 개발단계 KO-EN. 추후 EN-ZH 전환 시 name_
   </article>`;
 }
 
+/* ═══ GNB (디자인 D안 · PO 11-27) — 아이콘 원본 = 디자인 HTML의 선 아이콘 · 1뎁스 클릭으로 열기 · 열린 메뉴 아래 보라 2px ═══ */
+const GNB_IC = {
+  cal: [20, ["M6.667 2.5v2.5", "M13.333 2.5v2.5", "M3.333 6.667h13.334", "M4.167 4.167h11.666c.46 0 .834.373.834.833v10.833c0 .46-.373.834-.834.834H4.167a.833.833 0 0 1-.834-.834V5c0-.46.373-.833.834-.833z"]],
+  "chevron-right": [20, ["M7.9165 5L12.9165 10L7.9165 15"]],
+  bed: [20, ["M2.5 15.4167V11.6667M2.5 11.6667V5M2.5 11.6667H9.16667M9.16667 11.6667H17.5M9.16667 11.6667V7.08333H15C15.663 7.08333 16.2989 7.34673 16.7678 7.81557C17.2366 8.28441 17.5 8.92029 17.5 9.58333V11.6667M17.5 11.6667V15.4167", "M7.33334 9.16602C7.33334 9.99444 6.66177 10.666 5.83334 10.666C5.00492 10.666 4.33334 9.99444 4.33334 9.16602C4.33334 8.33759 5.00492 7.66602 5.83334 7.66602C6.66177 7.66602 7.33334 8.33759 7.33334 9.16602Z"]],
+  ticket: [20, ["M2.91669 7.08268V5.41602C2.91669 5.0845 3.04838 4.76655 3.2828 4.53213C3.51722 4.29771 3.83517 4.16602 4.16669 4.16602H15.8334C16.1649 4.16602 16.4828 4.29771 16.7172 4.53213C16.9517 4.76655 17.0834 5.0845 17.0834 5.41602V7.08268C16.3098 7.08268 15.5679 7.38997 15.021 7.93695C14.474 8.48394 14.1667 9.2258 14.1667 9.99935C14.1667 10.7729 14.474 11.5148 15.021 12.0617C15.5679 12.6087 16.3098 12.916 17.0834 12.916V14.5827C17.0834 14.9142 16.9517 15.2321 16.7172 15.4666C16.4828 15.701 16.1649 15.8327 15.8334 15.8327H4.16669C3.83517 15.8327 3.51722 15.701 3.2828 15.4666C3.04838 15.2321 2.91669 14.9142 2.91669 14.5827V12.916C3.69024 12.916 4.4321 12.6087 4.97908 12.0617C5.52606 11.5148 5.83335 10.7729 5.83335 9.99935C5.83335 9.2258 5.52606 8.48394 4.97908 7.93695C4.4321 7.38997 3.69024 7.08268 2.91669 7.08268Z", "M11.6667 4.16602V6.24935M11.6667 8.74935V11.2493M11.6667 13.7493V15.8327"]],
+  bus: [20, ["M6.25 2.91602H13.75C15.1307 2.91602 16.25 4.0353 16.25 5.41602V12.0827C16.25 13.4634 15.1307 14.5827 13.75 14.5827H6.25C4.86929 14.5827 3.75 13.4634 3.75 12.0827V5.41602C3.75 4.0353 4.86929 2.91602 6.25 2.91602Z", "M3.75 9.16602H16.25M6.66667 14.5827V16.666M13.3333 14.5827V16.666"]],
+  hotel: [20, ["M3.75 17.084V4.58398C3.75 4.25246 3.8817 3.93452 4.11612 3.7001C4.35054 3.46568 4.66848 3.33398 5 3.33398H11.6667C11.9982 3.33398 12.3161 3.46568 12.5506 3.7001C12.785 3.93452 12.9167 4.25246 12.9167 4.58398V17.084M12.9167 8.33398H15.4167C15.7482 8.33398 16.0661 8.46568 16.3005 8.7001C16.535 8.93452 16.6667 9.25246 16.6667 9.58398V17.084M2.5 17.084H17.5", "M6.6665 6.66797H7.49984M9.1665 6.66797H9.99984M6.6665 9.58464H7.49984M9.1665 9.58464H9.99984M6.6665 12.5013H7.49984M9.1665 12.5013H9.99984"]],
+  ski: [20, ["M14.4167 3.75C14.4167 4.57843 13.7452 5.25 12.9167 5.25C12.0883 5.25 11.4167 4.57843 11.4167 3.75C11.4167 2.92157 12.0883 2.25 12.9167 2.25C13.7452 2.25 14.4167 2.92157 14.4167 3.75Z", "M5.83341 7.49935L9.58342 8.74935M9.58342 8.74935L11.2501 6.66602L13.3334 9.58268H15.8334M9.58342 8.74935L8.33342 12.4993L11.6667 14.5827M2.91675 12.916L15.8334 17.4993C16.1535 17.6127 16.5007 17.6256 16.8283 17.5362C17.156 17.4469 17.4485 17.2596 17.6667 16.9993"]],
+  wave: [20, ["M2.5 12.5C3.75 12.5 3.75 11.25 5 11.25C6.25 11.25 6.25 12.5 7.5 12.5C8.75 12.5 8.75 11.25 10 11.25C11.25 11.25 11.25 12.5 12.5 12.5C13.75 12.5 13.75 11.25 15 11.25C16.25 11.25 16.25 12.5 17.5 12.5M2.5 15.8333C3.75 15.8333 3.75 14.5833 5 14.5833C6.25 14.5833 6.25 15.8333 7.5 15.8333C8.75 15.8333 8.75 14.5833 10 14.5833C11.25 14.5833 11.25 15.8333 12.5 15.8333C13.75 15.8333 13.75 14.5833 15 14.5833C16.25 14.5833 16.25 15.8333 17.5 15.8333", "M6.66675 11.25V4.16667C6.66675 3.72464 6.84234 3.30072 7.1549 2.98816C7.46746 2.67559 7.89139 2.5 8.33341 2.5C8.77544 2.5 9.19937 2.67559 9.51193 2.98816C9.82449 3.30072 10.0001 3.72464 10.0001 4.16667M6.66675 7.5H12.0834M12.0834 11.25V4.16667"]],
+  "cable-car": [20, ["M2.08325 3.75L17.9166 6.66667M9.99992 5.25V7.5", "M7.49984 7.5H12.4998C13.6504 7.5 14.5832 8.43274 14.5832 9.58333V13.75C14.5832 14.9006 13.6504 15.8333 12.4998 15.8333H7.49984C6.34924 15.8333 5.4165 14.9006 5.4165 13.75V9.58333C5.4165 8.43274 6.34924 7.5 7.49984 7.5Z", "M5.4165 11.25H14.5832M8.33317 7.5V11.25M11.6665 7.5V11.25"]],
+  car: [20, ["M2.91675 13.7495V10.4162L4.58341 6.24949C4.70357 5.9278 4.92017 5.65108 5.20358 5.45717C5.48699 5.26326 5.82338 5.16162 6.16675 5.16616H13.8334C14.1768 5.16162 14.5132 5.26326 14.7966 5.45717C15.08 5.65108 15.2966 5.9278 15.4167 6.24949L17.0834 10.4162V13.7495", "M4.16675 10.416H15.8334C16.5238 10.416 17.0834 10.9757 17.0834 11.666V13.3327C17.0834 14.023 16.5238 14.5827 15.8334 14.5827H4.16675C3.47639 14.5827 2.91675 14.023 2.91675 13.3327V11.666C2.91675 10.9757 3.47639 10.416 4.16675 10.416Z", "M5 14.582V16.2487M15 14.582V16.2487"]],
+  chat: [20, ["M3.3335 15.4161L4.3335 12.4995C3.57644 11.2106 3.30637 9.69314 3.57225 8.22224C3.83813 6.75133 4.62237 5.42443 5.78272 4.48218C6.94307 3.53993 8.4027 3.04474 9.89686 3.08642C11.391 3.1281 12.8208 3.70389 13.9268 4.70936C15.0328 5.71483 15.7418 7.0834 15.9253 8.56683C16.1088 10.0503 15.7545 11.5503 14.9268 12.795C14.0991 14.0396 12.8527 14.9464 11.4137 15.3508C9.97473 15.7553 8.43845 15.6306 7.0835 14.9995L3.3335 15.4161Z", "M7.5 9.58203H7.50833M10 9.58203H10.0083M12.5 9.58203H12.5083"]],
+  map: [20, ["M7.49984 3.75L2.9165 5.41667V16.25L7.49984 14.5833L12.4998 16.25L17.0832 14.5833V3.75L12.4998 5.41667L7.49984 3.75Z", "M7.5 3.75V14.5833M12.5 5.41667V16.25"]],
+  help: [20, ["M17.0832 9.99935C17.0832 13.9114 13.9119 17.0827 9.99984 17.0827C6.08782 17.0827 2.9165 13.9114 2.9165 9.99935C2.9165 6.08733 6.08782 2.91602 9.99984 2.91602C13.9119 2.91602 17.0832 6.08733 17.0832 9.99935Z", "M8 7.91565C8.1856 7.47851 8.51497 7.1179 8.93356 6.89357C9.35215 6.66923 9.83481 6.59465 10.3016 6.68217C10.7684 6.76969 11.1912 7.01406 11.5001 7.37479C11.809 7.73553 11.9854 8.19096 12 8.66565C12 10.0823 10 10.4156 10 11.6656M10 14.1656V14.174"]],
+  info: [20, ["M17.0832 9.99935C17.0832 13.9114 13.9119 17.0827 9.99984 17.0827C6.08782 17.0827 2.9165 13.9114 2.9165 9.99935C2.9165 6.08733 6.08782 2.91602 9.99984 2.91602C13.9119 2.91602 17.0832 6.08733 17.0832 9.99935Z", "M10 9.16602V13.3327M10 6.66602V6.67435"]],
+  user: [20, ["M13.3337 6.66732C13.3337 8.50827 11.8413 10.0007 10.0003 10.0007C8.15938 10.0007 6.66699 8.50827 6.66699 6.66732C6.66699 4.82637 8.15938 3.33398 10.0003 3.33398C11.8413 3.33398 13.3337 4.82637 13.3337 6.66732Z", "M3.75 17.0846C4.41667 13.918 6.91667 11.668 10 11.668C13.0833 11.668 15.5833 13.918 16.25 17.0846"]],
+  logout: [20, ["M8.33333 17.0833H5C4.33696 17.0833 3.70107 16.8199 3.23223 16.3511C2.76339 15.8822 2.5 15.2464 2.5 14.5833V5.41667C2.5 4.75363 2.76339 4.11774 3.23223 3.64889C3.70107 3.18005 4.33696 2.91667 5 2.91667H8.33333", "M13.3333 14.1667L17.5 10L13.3333 5.83333M17.5 10H7.5"]], // 디자인에 없음 — 같은 선 굵기로 추가
+};
+function gnbIco(n, s, cls) { const d = GNB_IC[n] || GNB_IC.ticket; return `<svg class="si ${cls || ""}" width="${s}" height="${s}" viewBox="0 0 ${d[0]} ${d[0]}" aria-hidden="true">${d[1].map((p) => `<path d="${p}"/>`).join("")}</svg>`; }
+/** 하위 메뉴 줄 = 아이콘 + 이름 + › (디자인 dd-item) */
+function gnbDecorate(root) {
+  (root || document).querySelectorAll(".gnb-acc-menu a[data-ic]:not([data-deco])").forEach((a) => {
+    a.setAttribute("data-deco", "1");
+    a.innerHTML = `${gnbIco(a.getAttribute("data-ic"), 20)}<span>${a.innerHTML}</span>${gnbIco("chevron-right", 16, "go")}`;
+  });
+}
+/** 티켓 1뎁스 아이콘 — 이름으로 짝짓고, 없으면 티켓 아이콘 (PO 11-27) */
+function gnbTicketIcon(c) {
+  const t = `${c.name_ko || ""} ${c.name_en || ""}`;
+  if (/스키|ski/i.test(t)) return "ski";
+  if (/워터|water|wave|수영/i.test(t)) return "wave";
+  if (/케이블|cable|곤돌라|gondola|운탄/i.test(t)) return "cable-car";
+  return "ticket";
+}
+/** 1뎁스 클릭 = 하위 메뉴 열기/닫기 · 다른 곳 클릭·Esc = 닫기 · 열린 메뉴 아래 보라 2px (디자인 gm-bar) */
+function wireGnbD() {
+  if (window.__gnbDWired) return; window.__gnbDWired = true;
+  const bar = document.querySelector(".gm-bar");
+  const closeAll = () => {
+    document.querySelectorAll(".topbar .gnb-acc.open").forEach((x) => { x.classList.remove("open"); x.querySelector(".gnb-acc-btn")?.setAttribute("aria-expanded", "false"); });
+    bar?.classList.remove("on");
+  };
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".topbar .gnb-acc-btn");
+    if (btn) {
+      e.preventDefault();
+      const acc = btn.closest(".gnb-acc"), wasOpen = acc.classList.contains("open"), prevOpen = !!document.querySelector(".topbar .gnb-acc.open");
+      closeAll();
+      if (!wasOpen) {
+        acc.classList.add("open"); btn.setAttribute("aria-expanded", "true");
+        if (bar && window.matchMedia("(min-width: 768px)").matches) {
+          const ib = document.querySelector(".topbar-inner").getBoundingClientRect(), r = btn.getBoundingClientRect();
+          bar.classList.toggle("slide", prevOpen);
+          bar.style.left = (r.left - ib.left + 14) + "px"; bar.style.width = Math.max(0, r.width - 28) + "px"; bar.classList.add("on");
+        }
+      }
+      return;
+    }
+    if (e.target.closest(".gnb-acc-menu a")) { closeAll(); return; }
+    if (!e.target.closest(".topbar .gnb-acc-menu")) closeAll();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAll(); });
+  window.addEventListener("hashchange", closeAll);
+  gnbDecorate(document);
+}
+
+/* 언어 선택 (디자인 ldd · sh-lang) — 고르면 숨은 #langSelect를 바꿔 기존 동작 그대로 */
+const D_LANGS = [["en", "English", "EN"], ["zh", "简体中文", "ZH"], ["zht", "繁體中文", "繁"], ["ko", "한국어", "KO"]];
+function renderLangUi() {
+  const cur = document.getElementById("langSelect")?.value || "en";
+  const c = D_LANGS.find((x) => x[0] === cur) || D_LANGS[0];
+  const nm = document.querySelector("#langBtn .lang-name"); if (nm) nm.textContent = c[1];
+  const cd = document.querySelector("#langBtnM .lang-code"); if (cd) cd.textContent = c[2];
+  const rows = D_LANGS.map(([v, n, k]) => `<button type="button" class="lrow" role="option" data-lang="${v}" aria-selected="${v === cur}"><span>${n}</span><span class="code">${k}</span></button>`).join("");
+  const dd = document.getElementById("langDd"); if (dd) dd.innerHTML = `<div class="ldd-h">Language</div>${rows}`;
+  const sb = document.getElementById("langSheetBody"); if (sb) sb.innerHTML = rows;
+}
+function wireLangUi() {
+  if (window.__langWired) return; window.__langWired = true;
+  const wrap = document.querySelector(".lang-wrap"), btn = document.getElementById("langBtn");
+  const sheet = document.getElementById("langSheet"), dim = document.getElementById("langDim");
+  const openSheet = (on) => { if (sheet) sheet.hidden = !on; if (dim) dim.hidden = !on; document.documentElement.style.overflow = on ? "hidden" : ""; };
+  const closeDd = () => { wrap?.classList.remove("open"); btn?.setAttribute("aria-expanded", "false"); };
+  btn?.addEventListener("click", (e) => { e.stopPropagation(); const on = !wrap.classList.contains("open"); document.querySelectorAll(".topbar .gnb-acc.open").forEach((x) => x.classList.remove("open")); document.querySelector(".gm-bar")?.classList.remove("on"); wrap.classList.toggle("open", on); btn.setAttribute("aria-expanded", String(on)); });
+  document.getElementById("langBtnM")?.addEventListener("click", () => openSheet(true));
+  document.getElementById("langSheetClose")?.addEventListener("click", () => openSheet(false));
+  dim?.addEventListener("click", () => openSheet(false));
+  document.addEventListener("click", (e) => {
+    const row = e.target.closest(".lrow");
+    if (row) {
+      const sel = document.getElementById("langSelect");
+      if (sel && sel.value !== row.dataset.lang) { sel.value = row.dataset.lang; sel.dispatchEvent(new Event("change")); }
+      closeDd(); setTimeout(() => openSheet(false), 140); renderLangUi(); return;
+    }
+    if (!e.target.closest(".lang-wrap")) closeDd();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDd(); openSheet(false); } });
+}
+
 /** GNB Ticket 드롭다운 — 1뎁스 카테고리 목록 */
 function renderTicketGnb() {
   const menu = document.getElementById("ticketNavMenu"); if (!menu) return;
-  const cats = ticketTopCats();
-  menu.innerHTML = cats.map((c) => `<a href="#/ticket/bridge/${encodeURIComponent(c.name_ko)}">${escapeHtml(c.name_en || c.name_ko)}</a>`).join("");
-  // Ticket 글자 클릭 → 첫 카테고리 브릿지
-  const btn = document.querySelector("#ticketNav .gnb-acc-btn");
-  if (btn && cats.length) btn.setAttribute("href", "#/ticket/bridge/" + encodeURIComponent(cats[0].name_ko));
+  const cats = ticketTopCats().filter((c) => c.visibility !== "N"); // 미노출 1뎁스 제외
+  menu.innerHTML = cats.map((c) => `<a href="#/ticket/bridge/${encodeURIComponent(c.name_ko)}" data-ic="${gnbTicketIcon(c)}">${escapeHtml(c.name_en || c.name_ko)}</a>`).join("");
+  gnbDecorate(menu); // 1뎁스 「Tickets」는 누르면 하위 메뉴가 열린다 (PO 11-27 · 라이브 동일)
 }
 
+/** 티켓·투어 검색결과 서치바 — 숙소로 바꾸면 숙소 일정·인원을 쓰고 [검색] 시 숙소 검색결과(#/search)로 이동 */
+function crossBarCtx(L) {
+  const today = todayKstYmd();
+  if (!uiState.searchDraft) uiState.searchDraft = { ci: addCalendarDaysYmd(today, 7) || today, co: "" };
+  const pax = normalizePax();
+  return {
+    pax, draft: uiState.searchDraft, minYmd: today, L, rerender: () => render(),
+    onSearch: () => {
+      commitSearch(pax, uiState.searchDraft); uiState.calOpen = false; uiState.paxOpen = false;
+      showLoadingOverlay(L("검색 중…", "Searching…"));
+      setTimeout(() => { hideLoadingOverlay(); location.hash = "#/search"; }, 2000);
+    },
+  };
+}
 function ticketSearchBarTop(L, note) {
   uiState.searchDomain = "ticket";
   const minYmd = todayKstYmd();
@@ -1978,7 +2783,7 @@ function ticketSearchBarTop(L, note) {
   return `<div style="background:#0f1220;padding:26px 16px 18px">${bar}${note ? `<div style="max-width:1100px;margin:6px auto 0;color:rgba(255,255,255,.6);font-size:12px;text-align:center">${note}</div>` : ""}</div>`;
 }
 function wireTicketSearchBar(app) {
-  wireSearchBar(app, { pax: defaultPax(), draft: { ci: "", co: "" }, minYmd: todayKstYmd(), L: (ko, en) => (uiState.lang === "en" ? en : ko), rerender: () => render(), onSearch: () => {} });
+  wireSearchBar(app, crossBarCtx((ko, en) => (uiState.lang === "en" ? en : ko)));
 }
 
 /* ─── 티켓 검색결과 (#/ticket/search) — 숙소 검색결과와 100% 동일 UI (좌 필터 + canonical 카드) ─── */
@@ -1986,7 +2791,7 @@ function wireTicketSearchBar(app) {
 function ticketProductCardHtml(p, gmap, L) {
   const lang = uiState.lang;
   const g = gmap.get(p.spec_coupon_id);
-  const rows = g ? g.rows : [];
+  const rows = productRows(p, gmap);
   const margin = getTicketMarginFront(p.spec_coupon_id);
   const cat = ticketCatByKo(p.category_1) || {};
   const catLabel = ticketCatEnLabel(p);
@@ -1997,14 +2802,14 @@ function ticketProductCardHtml(p, gmap, L) {
   const thumbHtml = imgs.length === 0
     ? `<div class="pc-thumb pc-no-image">No Image</div>`
     : `<div class="pc-thumb"><img src="${escapeHtml(imgs[idx])}" alt="" />${imgs.length > 1 ? `<div class="pc-thumb-nav"><button type="button" data-tpc-prev="${escapeHtml(p.id)}">&#8249;</button><button type="button" data-tpc-next="${escapeHtml(p.id)}">&#8250;</button></div>` : ""}</div>`;
-  const optLines = rows.map((r) => `<div class="pc-info-line">👤 ${ticketLevelLabel(r.level, r.level_name, L)} ${formatWon(ticketLevelSell(r, margin))}</div>`).join("");
+  const optLines = rows.map((r) => `<div class="pc-info-line">🎫 ${escapeHtml(r.coupon_name)} ${formatWon(ticketLevelSell(r, margin))}</div>`).join("");
   const contentHtml = `<div class="pc-content">
     <div class="pc-place-badge">${escapeHtml(catLabel)}</div>
     <div class="pc-room-name">${escapeHtml(p.name_en)}</div>
     <div class="pc-product-name">${/* ZH(name_zh) 미노출 — 개발단계 KO-EN. 추후 EN-ZH 시 복원 */ ""}</div>
     <div class="pc-data">
       <div class="pc-info-line">🗓 ${L("사용기간", "Valid")} ${escapeHtml(useP)}</div>
-      <div class="pc-info-line">👥 ${ticketPaxLabel(g, L)}</div>
+      <div class="pc-info-line">👥 ${ticketPaxLabel(rows, L)}</div>
       ${optLines}
     </div>
     <div class="pc-chips"><span class="pc-chip">${L("오픈형 · 사용기간 내 자유이용", "Open ticket")}</span></div>
@@ -2020,7 +2825,7 @@ function ticketProductCardHtml(p, gmap, L) {
 
 function renderTicketSearch(app) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko || "" : ko || en || "");
-  uiState.searchDomain = "ticket";
+  if (uiState._routeEntered) uiState.searchDomain = "ticket"; // 진입 시에만 — 이후 도메인 변경은 유지
   const gmap = specGroupsMap();
   const minYmd = todayKstYmd();
   if (!uiState.ticketUseDate) uiState.ticketUseDate = addCalendarDaysYmd(minYmd, 7) || minYmd; // 사용일 디폴트 = 오늘+7일
@@ -2036,7 +2841,8 @@ function renderTicketSearch(app) {
 
   const cats = ticketTopCats();
   // 서치바 (숙소 검색결과와 동일한 topBar)
-  const topBar = `<div style="padding:20px 24px 0">${renderSearchBar(pax, { ci: "", co: "" }, minYmd, L, "0 auto")}</div>`;
+  const cb = crossBarCtx(L);
+  const topBar = `<div style="padding:20px 24px 0">${renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0 auto")}</div>`;
   // 좌측 필터 — 숙소식(정렬 라디오 + 카테고리 체크박스 + 초기화)
   const orderPanel = `
     <div style="margin-bottom:22px">
@@ -2051,16 +2857,16 @@ function renderTicketSearch(app) {
       ${cats.map((c) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tk-cat" value="${escapeHtml(c.name_ko)}" ${f.cats.includes(c.name_ko) ? "checked" : ""}>${escapeHtml(uiState.lang === "en" ? (c.name_en || c.name_ko) : c.name_ko)}</label>`).join("")}
     </div>`;
   const resetBtn = `<button id="tkReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button>`;
-  const filterPanel = `<aside style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${orderPanel}${catPanel}${resetBtn}</aside>`;
+  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${orderPanel}${catPanel}${resetBtn}</div></aside>`;
   const listHtml = list.length
     ? list.map((r) => ticketProductCardHtml(r.p, gmap, L)).join("")
     : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${L("조건에 맞는 티켓이 없습니다.", "No tickets match.")}</div>`;
 
   app.innerHTML = topBar + `
     <div style="max-width:1100px;margin:24px auto 60px;padding:0 24px">
-      <h1 style="font-size:22px;font-weight:800;color:#1a1f2e;margin:0 0 4px">${L("검색 결과", "Search Result")}</h1>
-      <p style="font-size:12.5px;color:#7c3aed;margin:0 0 20px">${date ? L(`사용일 ${date} 기준 · 그날 사용 가능한 판매중 티켓`, `Usable on ${date}`) : L("사용일을 선택하면 그날 사용 가능한 티켓만 표시됩니다.", "Pick a usage date to filter.")}</p>
-      <div style="display:flex;gap:24px;align-items:flex-start">
+      <h1 style="font-size:22px;font-weight:800;color:#161b25;margin:0 0 4px">${L("검색 결과", "Search Result")}</h1>
+      <p style="font-size:12.5px;color:#743ba3;margin:0 0 20px">${date ? L(`사용일 ${date} 기준 · 그날 사용 가능한 판매중 티켓`, `Usable on ${date}`) : L("사용일을 선택하면 그날 사용 가능한 티켓만 표시됩니다.", "Pick a usage date to filter.")}</p>
+      <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start">
         ${filterPanel}
         <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
           <div style="font-size:13px;color:#888">${L("총", "Total")} ${list.length}${L("건", "")}</div>
@@ -2082,7 +2888,7 @@ function renderTicketSearch(app) {
 }
 
 /* ─── 티켓 브릿지 (#/ticket/bridge/:catKo) — 숙소식 리치 랜딩 ─── */
-function ticketLevelLabel(level, name, L) { return level === 1 ? L("성인", "Adult") : level === 2 ? L("아동", "Child") : name; }
+function ticketLevelLabel(level, name, L) { return (name === "아동" || name === "소인") ? L("아동", "Child") : (name === "성인" || name === "대인") ? L("성인", "Adult") : (name || ""); }
 /* ─ 장바구니 수량 헬퍼 (스테퍼 = 장바구니, 단일 소스) ─ */
 function tkfCartQty(pid, level) {
   const items = (uiState.ticketCart && uiState.ticketCart.items) || [];
@@ -2102,11 +2908,12 @@ function tkfSetQty(pid, level, delta) {
 /** 브릿지 상품 행 — Add 버튼 없음. +/- 스테퍼가 곧 장바구니 수량(자동 담기) */
 function ticketBridgeProductRow(p, gmap, L) {
   const g = gmap.get(p.spec_coupon_id); const margin = getTicketMarginFront(p.spec_coupon_id);
-  const img = ticketImg(p); const rows = g ? g.rows : [];
+  const img = ticketImg(p); const rows = productRows(p, gmap);
   const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "";
   const opt = rows.map((r) => {
     const sell = ticketLevelSell(r, margin); const q = tkfCartQty(p.id, r.level);
-    return `<div class="tkf-optrow${q > 0 ? " in-cart" : ""}"><span class="tkf-optlabel">${ticketLevelLabel(r.level, r.level_name, L)} <span style="color:#888">${escapeHtml(r.coupon_name)}</span></span><span class="tkf-optprice">${formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="-1" ${q <= 0 ? "disabled" : ""}>−</button><span>${q}</span><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="1">+</button></span></div>`;
+    const _lbl = ticketLevelLabel(r.level, r.level_name, L);
+    return `<div class="tkf-optrow${q > 0 ? " in-cart" : ""}"><span class="tkf-optlabel">${_lbl ? _lbl + " " : ""}<span style="color:#888">${escapeHtml(r.coupon_name)}</span></span><span class="tkf-optprice">${formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="-1" ${q <= 0 ? "disabled" : ""}>−</button><span>${q}</span><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="1">+</button></span></div>`;
   }).join("");
   return `<div class="tkf-pcard" data-pid="${escapeHtml(p.id)}">
     <div class="tkf-pcard-img">${img ? `<img src="${escapeHtml(img)}" alt="">` : `<div class="tkf-noimg">No Image</div>`}</div>
@@ -2136,7 +2943,8 @@ function ticketCartHtml(gmap, L) {
     const lines = byP.get(pid).slice().sort((a, b) => a.level - b.level).map((it) => {
       const r = g && g.rows.find((x) => x.level === it.level); if (!r) return "";
       const unit = ticketLevelSell(r, margin); const sum = unit * it.qty; total += sum; cnt += it.qty;
-      return `<div class="tkf-cart-line"><div class="tkf-cart-l"><span class="tkf-cart-lv">${ticketLevelLabel(it.level, r.level_name, L)}</span> <span class="tkf-cart-calc">${formatWon(unit)} × ${it.qty}</span></div><div class="tkf-cart-r">${formatWon(sum)}<button type="button" class="tkf-cart-x" data-pid="${escapeHtml(pid)}" data-lv="${it.level}">✕</button></div></div>`;
+      const _cl = ticketLevelLabel(it.level, r.level_name, L);
+      return `<div class="tkf-cart-line"><div class="tkf-cart-l"><span class="tkf-cart-lv">${escapeHtml(r.coupon_name || _cl)}</span> <span class="tkf-cart-calc">${formatWon(unit)} × ${it.qty}</span></div><div class="tkf-cart-r">${formatWon(sum)}<button type="button" class="tkf-cart-x" data-pid="${escapeHtml(pid)}" data-lv="${it.level}">✕</button></div></div>`;
     }).join("");
     return `<div class="tkf-cart-group"><div class="tkf-cart-pname">${escapeHtml(p.name_en)}</div>${lines}</div>`;
   }).join("");
@@ -2150,7 +2958,7 @@ function renderTicketBridge(app, catKo) {
   const cat = ticketCatByKo(catKo);
   const catLabel = cat ? (cat.name_en || cat.name_ko) : catKo;
   const allCats = loadTicketCategories();
-  const subs = cat ? allCats.filter((c) => c.parent_id === cat.id).sort((a, b) => (a.order || 0) - (b.order || 0)) : [];
+  const subs = cat ? allCats.filter((c) => c.parent_id === cat.id && c.visibility !== "N").sort((a, b) => (a.order || 0) - (b.order || 0)) : [];
   // 활성 서브탭(2뎁스). 없으면 1뎁스가 콘텐츠 소유.
   let activeSub = null;
   if (subs.length) { activeSub = subs.find((s) => s.name_ko === uiState.ticketSubTab) || subs[0]; }
@@ -2225,7 +3033,7 @@ function renderTicketBridge(app, catKo) {
     render();
   }));
   app.querySelector("#tkfReserve")?.addEventListener("click", () => {
-    if (!uiState.ticketCart.items.length) { alert(L("담긴 상품이 없습니다.", "Cart is empty.")); return; }
+    if (!uiState.ticketCart.items.length) { uiAlert(L("담긴 상품이 없습니다.", "Cart is empty.")); return; }
     location.hash = "#/ticket/checkout";
   });
   if (uiState.ticketFocusId) { const el = app.querySelector(`.tkf-pcard[data-pid="${uiState.ticketFocusId}"]`); if (el) el.classList.add("tkf-focus"); uiState.ticketFocusId = ""; }
@@ -2245,10 +3053,10 @@ function renderTicketModal() {
   if (!p) { root.remove(); return; }
   const g = gmap.get(p.spec_coupon_id); const margin = getTicketMarginFront(p.spec_coupon_id);
   const cat = ticketCatByKo(p.category_1) || {};
-  const rows = g ? g.rows : [];
+  const rows = productRows(p, gmap);
   const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "-";
   const gallery = ticketGallery(p);
-  const priceRows = rows.map((r) => `<tr><td>${ticketLevelLabel(r.level, r.level_name, L)} · ${escapeHtml(r.coupon_name)}</td><td style="text-align:right">${formatWon(ticketLevelSell(r, margin))}</td></tr>`).join("");
+  const priceRows = rows.map((r) => { const lbl = ticketLevelLabel(r.level, r.level_name, L); return `<tr><td>${escapeHtml(r.coupon_name)}${lbl ? ` <span style="color:#999">· ${lbl}</span>` : ""}</td><td style="text-align:right">${formatWon(ticketLevelSell(r, margin))}</td><td style="text-align:right;color:#888;font-size:12px;white-space:nowrap">${escapeHtml(r.use_start_date)} ~ ${escapeHtml(r.use_end_date)}</td></tr>`; }).join("");
   root.innerHTML = `
     <div class="tkf-modal-backdrop"></div>
     <div class="tkf-modal" role="dialog" aria-modal="true">
@@ -2258,7 +3066,7 @@ function renderTicketModal() {
       </div>
       <div class="tkf-modal-body">
         <table class="tkf-info"><tr><th>${L("사용기간", "Valid")}</th><td>${escapeHtml(useP)}</td></tr><tr><th>${L("유형", "Type")}</th><td>${L("오픈형 (사용기간 내 자유 이용)", "Open ticket")}</td></tr></table>
-        <table class="tkf-info" style="margin-top:8px"><thead><tr><th>${L("옵션", "Option")}</th><th style="text-align:right">${L("판매가", "Price")}</th></tr></thead><tbody>${priceRows}</tbody></table>
+        <table class="tkf-info" style="margin-top:8px"><thead><tr><th>${L("옵션", "Option")}</th><th style="text-align:right">${L("판매가", "Price")}</th><th style="text-align:right">${L("사용기간", "Valid")}</th></tr></thead><tbody>${priceRows}</tbody></table>
         <p style="color:#888;font-size:12px;margin-top:10px">${L("상세설명·이용안내·정책·위치는 브릿지 페이지에서 확인하세요. 수량 +/- 를 올리면 바로 장바구니에 담깁니다.", "See detail/guide/policy/location on the bridge page; use +/- to add to the cart instantly.")}</p>
       </div>
     </div>`;
@@ -2273,57 +3081,165 @@ function genCouponNo(couponId, level, serialInt) {
   const rand = String(Math.floor(Math.random() * 100)).padStart(2, "0");
   return `${cid}${level}${serial}${rand}`;
 }
-/* ─── 결제 페이지 (#/ticket/checkout) — 다상품 장바구니 ─── */
-function renderTicketCheckout(app) {
-  const L = (ko, en) => (uiState.lang === "en" ? en : ko);
-  const cart = uiState.ticketCart;
-  const gmap = specGroupsMap();
-  const items = (cart && cart.items) || [];
-  if (!items.length) { app.innerHTML = `<div class="content-wrap" style="max-width:760px;margin:40px auto;padding:0 16px"><div class="tkf-empty">${L("선택된 상품이 없습니다.", "No selection.")}</div><div style="text-align:center;margin-top:14px"><a href="#/ticket/search" class="btn-cta" style="text-decoration:none">${L("티켓 목록", "Tickets")}</a></div></div>`; return; }
-  const lines = items.map((it) => {
-    const p = loadTicketProducts().find((x) => x.id === it.product_id); const g = gmap.get(p.spec_coupon_id); const r = g.rows.find((x) => x.level === it.level);
+/* ═══ 티켓 구매 (PO 11-30 · 숙소 예약 흐름 기준) — ① 구매자 정보 #/ticket/checkout → ② 결제 #/ticket/payment → 완료 #/ticket/done ═══
+ *  로그인 필수 · 필수 칸 빨간 * · 동의 2개(숙소와 같은 문구·같은 약관 원문 · PO 11-30) · 필수 다 채우기 전 버튼 회색 · 휴대폰 하단 고정 바 · 요약 상자 */
+function tkCartLinesF(items, L) {
+  const gmap = specGroupsMap(); const prods = loadTicketProducts();
+  return items.map((it) => {
+    const p = prods.find((x) => x.id === it.product_id); const g = p && gmap.get(p.spec_coupon_id); const r = g && g.rows.find((x) => x.level === it.level);
+    if (!p || !r) return null;
     const sell = ticketLevelSell(r, getTicketMarginFront(p.spec_coupon_id));
-    return { pname: p.name_en, opt: `${ticketLevelLabel(it.level, r.level_name, L)} · ${r.coupon_name}`, qty: it.qty, sum: sell * it.qty };
-  });
-  const total = lines.reduce((s, l) => s + l.sum, 0);
-  const b = uiState.ticketBuyer || (uiState.ticketBuyer = { last: "Hong", first: "Gildong", email: "guest@example.com", phone: "010-1234-5678", nationality: "KR" });
-  const _u = currentUser(); if (_u && _u.email) b.email = _u.email; // 로그인 사용자 이메일로 프리필 → 마이페이지 주문 연동 보장
-  const inp = "width:100%;padding:9px;border:1px solid #ddd;border-radius:6px";
-  app.innerHTML = `<div class="content-wrap" style="max-width:860px;margin:24px auto;padding:0 16px 60px">
-    <h2 style="font-size:22px;margin:0 0 16px">${L("결제", "Checkout")}</h2>
-    <div class="tkf-co-grid">
-      <div>
-        <div class="tkf-co-card"><h3>${L("주문 상품", "Order")} <span style="color:#888;font-size:13px;font-weight:400">${items.length}${L("종", "")}</span></h3>
-          <table class="tkf-info">${lines.map((l) => `<tr><th>${escapeHtml(l.pname)}<br><span style="font-weight:400;color:#888">${escapeHtml(l.opt)} × ${l.qty}</span></th><td style="text-align:right;vertical-align:top">${formatWon(l.sum)}</td></tr>`).join("")}</table>
-        </div>
-        <div class="tkf-co-card"><h3>${L("구매자 정보", "Buyer")}</h3>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-            <label style="font-size:13px">${L("성(Last)", "Last name")}<br><input id="co_last" value="${escapeHtml(b.last)}" style="${inp}"></label>
-            <label style="font-size:13px">${L("이름(First)", "First name")}<br><input id="co_first" value="${escapeHtml(b.first)}" style="${inp}"></label>
-            <label style="font-size:13px">${L("이메일", "Email")}<br><input id="co_email" value="${escapeHtml(b.email)}" style="${inp}"></label>
-            <label style="font-size:13px">${L("전화", "Phone")}<br><input id="co_phone" value="${escapeHtml(b.phone)}" style="${inp}"></label>
-            <label style="font-size:13px">${L("국적", "Nationality")}<br><input id="co_nat" value="${escapeHtml(b.nationality)}" style="${inp}"></label>
-          </div>
-        </div>
-        <div class="tkf-co-card"><h3>${L("결제수단", "Payment")}</h3><label class="tkf-fopt"><input type="radio" checked> ${L("신용카드 (목업)", "Credit card (mock)")}</label></div>
-      </div>
-      <div>
-        <div class="tkf-co-card tkf-co-sum"><h3>${L("결제 요약", "Summary")}</h3>
-          <div class="tkf-co-total"><span>${L("총 결제금액", "Total")}</span><strong>${formatWon(total)}</strong></div>
-          <button type="button" id="co_pay" class="btn-cta" style="width:100%;margin-top:12px">${L("결제하기", "Pay")}</button>
-          <a href="javascript:history.back()" style="display:block;text-align:center;margin-top:8px;font-size:13px;color:#888;text-decoration:none">${L("← 뒤로", "← Back")}</a>
-        </div>
+    const lv = ticketLevelLabel(it.level, r.level_name, L);
+    return { p, r, qty: it.qty, sell, sum: sell * it.qty, name: p.name_en || p.name_ko || "", opt: [lv, r.coupon_name].filter(Boolean).join(" · "), img: ticketImg(p), cat: ticketCatEnLabel(p).replace(" › ", " ∙ ") };
+  }).filter(Boolean);
+}
+/** 티켓 요약 상자 (PO 11-30 · 개발환경 구성) — 사진 · Order(상품별 묶음: 옵션 × 수량 · 금액 / 사용기간) · VAT · 총액 · Cancellation policy(오픈형) */
+function tkSummaryHtml(lines, total, L) {
+  const img = (lines.find((l) => l.img) || {}).img || "";
+  const cats = [...new Set(lines.map((l) => l.cat))];
+  const groups = [];
+  lines.forEach((l) => { let g = groups.find((x) => x.id === l.p.id); if (!g) groups.push(g = { id: l.p.id, name: l.name, rows: [] }); g.rows.push(l); });
+  return `<div class="bk-summary">
+    ${img ? `<div class="bk-sum-img"><img src="${escapeHtml(img)}" alt=""></div>` : ""}
+    <div class="bk-sum-body">
+      <div class="d-ovl-row">${cats.length === 1 ? `<span class="d-ovl">${escapeHtml(cats[0])}</span>` : ""}<span class="rec-kind">${escapeHtml(L("티켓", "Ticket"))}</span></div>
+      <div class="tk-sum-grps">${groups.map((g) => `<div class="tk-sum-grp">
+        <div class="tk-sum-gh">${escapeHtml(g.name)}</div>
+        ${g.rows.map((l) => `<div class="tk-sum-line"><div class="tk-sum-l1"><span>${escapeHtml(l.opt)} <i class="tk-sum-q">× ${l.qty}</i></span><b>${formatWon(l.sum)}</b></div>
+          <div class="tk-sum-valid">${L("사용기간", "Valid")} ${escapeHtml(fmtYMDw(l.r.use_start_date))} ~ ${escapeHtml(fmtYMDw(l.r.use_end_date))}</div></div>`).join("")}
+      </div>`).join("")}</div>
+      <div class="bk-price"><div class="bk-price-row"><span>${L("부가세", "VAT")}</span><b class="bk-vat">${L("포함", "Included")}</b></div></div>
+      <div class="bk-total"><span>${L("결제 금액", "Total")}</span><strong>${formatWon(total)}</strong></div>
+      <div class="tk-sum-cxl">
+        <div class="bk-price-h">${L("취소 규정", "Cancellation policy")}</div>
+        <div class="tk-sum-cxl-t">${L("오픈형 티켓", "Open ticket")}</div>
+        <ul>
+          <li>${L("사용기간 종료 전 미사용 쿠폰은 상품·수량 단위로 부분 취소할 수 있습니다(전액 환불).", "Unused coupons can be partially cancelled by product and quantity before the valid period ends (full refund).")}</li>
+          <li>${L("사용했거나 기간이 지난 쿠폰은 환불되지 않습니다.", "Used/expired are non-refundable.")}</li>
+        </ul>
       </div>
     </div>
   </div>`;
-  app.querySelector("#co_pay").addEventListener("click", () => {
-    ["last", "first", "email", "phone", "nationality"].forEach((k, i) => { const id = ["co_last", "co_first", "co_email", "co_phone", "co_nat"][i]; b[k] = app.querySelector("#" + id).value; });
-    if (!b.email.trim()) { alert(L("이메일을 입력하세요.", "Enter email.")); return; }
+}
+
+const TK_STEPS = (L) => [L("구매자 정보", "Buyer"), L("결제", "Payment"), L("완료", "Done")];
+function tkEmptyHtml(L) { return `<div class="bk-wrap"><div class="tkf-empty">${L("선택된 상품이 없습니다.", "No selection.")}</div><div class="bk-done-actions" style="max-width:320px;margin:16px auto 0"><a href="#/ticket/search" class="d-btn-primary btn-m">${L("티켓 목록", "Tickets")}</a></div></div>`; }
+/** ① 구매자 정보 */
+function renderTicketCheckout(app) {
+  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
+  const items = (uiState.ticketCart && uiState.ticketCart.items) || [];
+  if (!items.length) { app.innerHTML = tkEmptyHtml(L); return; }
+  if (!requireLogin("#/ticket/checkout")) return;
+  const lines = tkCartLinesF(items, L); const total = lines.reduce((s, l) => s + l.sum, 0);
+  window.scrollTo(0, 0);
+  const u = currentUser(); const prof = (u && loadProfile(u.email)) || null; const auto = prof && prof.useAsDefault ? prof : null;
+  let g = uiState.ticketBuyer;
+  if (!g || g.v !== 2) g = uiState.ticketBuyer = { v: 2, nationality: (auto && auto.nationality) || "Korea", firstName: (auto && auto.firstName) || "", middleName: (auto && auto.middleName) || "", lastName: (auto && auto.lastName) || "",
+    email: (auto && auto.email) || (u && u.email) || "", phoneCc: (auto && auto.phoneCc) || "+82", phone: (auto && auto.phone) || "", agree1: false, agree2: false };
+  const natOpts = NATIONALITIES.map((n) => `<option value="${escapeHtml(n)}" ${g.nationality === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
+  const ccOpts = PHONE_CCS.map((c) => `<option value="${escapeHtml(c)}" ${g.phoneCc === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
+  const ctx = { total, ev: { cancelFree: true } };
+  app.innerHTML = `<div class="bk-wrap">
+    ${bkStepsHtml(1, L, TK_STEPS(L))}
+    <div class="bk-grid">
+      <div class="bk-main">
+        <h2 class="bk-title">${L("구매자 정보", "Buyer info")}</h2>
+        <p class="bk-note">${L("구매자 이름은 현장에서 사용할 유효한 신분증과 같아야 합니다.", "Buyer names must match the valid ID which will be used at the venue.")}</p>
+        <label class="bk-label">${L("국적", "Nationality")}${REQ}</label>
+        <select id="tk_nat" class="bk-input bk-select">${natOpts}</select>
+        <div class="bk-row3">
+          <div><label class="bk-label">${L("영문 이름 (First)", "First name")}${REQ}</label><input id="tk_first" class="bk-input" value="${escapeHtml(g.firstName)}" placeholder="GILDONG"></div>
+          <div><label class="bk-label">${L("미들네임", "Middle name")}</label><input id="tk_middle" class="bk-input" value="${escapeHtml(g.middleName || "")}"></div>
+          <div><label class="bk-label">${L("영문 성 (Last)", "Last name")}${REQ}</label><input id="tk_last" class="bk-input" value="${escapeHtml(g.lastName)}" placeholder="HONG"></div>
+        </div>
+        <label class="bk-label">${L("이메일", "Email")}${REQ}</label>
+        <input id="tk_email" class="bk-input" type="email" value="${escapeHtml(g.email)}" placeholder="you@example.com">
+        <p class="bk-help">${L("예약 확인 메일이 이 주소로 발송됩니다.", "Booking confirmation will be sent to this email.")}</p>
+        <label class="bk-label">${L("휴대폰 번호", "Phone number")}${REQ}</label>
+        <div class="bk-phone"><select id="tk_cc" class="bk-input bk-select bk-cc">${ccOpts}</select><input id="tk_phone" class="bk-input" inputmode="tel" value="${escapeHtml(g.phone)}" placeholder="10-0000-0000"></div>
+        <label class="bk-agree"><input type="checkbox" id="tk_agree1" ${g.agree1 ? "checked" : ""}> <span>${L("여권은 현장(프런트 데스크 또는 매표소)에서 확인할 수 있습니다. 이 상품은 대한민국 여권 소지자는 이용할 수 없습니다. 예약 후 대한민국 국적으로 확인되면 환불되지 않습니다.", "Passports may be checked on-site (at the front desk or ticket office). This offer is not valid for South Korean passport holders. If a customer is confirmed to be a South Korean national after booking, no refund will be provided.")}</span></label>
+        <label class="bk-agree"><input type="checkbox" id="tk_agree2" ${g.agree2 ? "checked" : ""}> <span>${L(`입력한 정보가 정확함을 확인합니다. ${bkTermLink("tos", "이용약관")} 및 ${bkTermLink("privacy", "개인정보처리방침")}을 읽고 동의합니다. ${bkTermLink("refund", "취소 및 환불 규정")}을 확인했습니다.`, `I confirm that the information I provided is accurate. I have read and agree to the ${bkTermLink("tos", "Terms of Service")} and ${bkTermLink("privacy", "Privacy Policy")}. I acknowledge the ${bkTermLink("refund", "Cancellation &amp; Refund Policy")}.`)}</span></label>
+        <p class="bk-err" id="tk_err" style="display:none"></p>
+        <button id="tk_next" class="d-btn-primary btn-m bk-btn">${L("결제하기", "Continue to payment")}</button>
+        <div class="bk-links"><a href="javascript:history.back()">${BK_IC.back} ${L("티켓 선택으로", "Back to tickets")}</a></div>
+      </div>
+      <aside class="bk-side">${tkSummaryHtml(lines, total, L)}</aside>
+    </div>
+    ${bkMobileBarHtml(ctx, L("결제하기", "Continue"), L)}
+  </div>`;
+  app.querySelector("[data-mbar-go]")?.addEventListener("click", () => app.querySelector("#tk_next").click());
+  bkWireTerms(app);
+  const v = (id) => ((app.querySelector("#" + id) || {}).value || "").trim();
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  bkWireReady(app, "#tk_next", () => !!(v("tk_first") && v("tk_last") && emailRe.test(v("tk_email")) && v("tk_phone").replace(/\D/g, "").length >= 4 && app.querySelector("#tk_agree1").checked && app.querySelector("#tk_agree2").checked));
+  app.querySelector("#tk_next").addEventListener("click", () => {
+    Object.assign(g, { nationality: v("tk_nat"), firstName: v("tk_first"), middleName: v("tk_middle"), lastName: v("tk_last"), email: v("tk_email"), phoneCc: v("tk_cc"), phone: v("tk_phone"),
+      agree1: app.querySelector("#tk_agree1").checked, agree2: app.querySelector("#tk_agree2").checked });
+    const bad = [];
+    if (!g.firstName) bad.push(["tk_first", L("영문 이름을 입력하세요.", "Enter your first name.")]);
+    if (!g.lastName) bad.push(["tk_last", L("영문 성을 입력하세요.", "Enter your last name.")]);
+    if (!emailRe.test(g.email)) bad.push(["tk_email", g.email ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : L("이메일을 입력하세요.", "Enter your email.")]);
+    if (g.phone.replace(/\D/g, "").length < 4) bad.push(["tk_phone", L("휴대폰 번호를 입력하세요.", "Enter your phone number.")]);
+    if (!g.agree1) bad.push(["tk_agree1", L("두 항목 모두 동의해 주세요.", "Please check both boxes to continue.")]);
+    if (!g.agree2) bad.push(["tk_agree2", L("두 항목 모두 동의해 주세요.", "Please check both boxes to continue.")]);
+    if (bkShowInvalid(app, bad, "#tk_err", L)) return;
+    location.hash = "#/ticket/payment";
+  });
+}
+/** ② 결제 (목업) */
+function renderTicketPayment(app) {
+  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
+  const items = (uiState.ticketCart && uiState.ticketCart.items) || [];
+  const g = uiState.ticketBuyer;
+  if (!items.length) { app.innerHTML = tkEmptyHtml(L); return; }
+  if (!g || g.v !== 2 || !g.agree1 || !g.agree2) { location.hash = "#/ticket/checkout"; return; }
+  if (!requireLogin("#/ticket/payment")) return;
+  const lines = tkCartLinesF(items, L); const total = lines.reduce((s, l) => s + l.sum, 0);
+  window.scrollTo(0, 0);
+  const ctx = { total, ev: { cancelFree: true } };
+  app.innerHTML = `<div class="bk-wrap">
+    ${bkStepsHtml(2, L, TK_STEPS(L))}
+    <div class="bk-grid">
+      <div class="bk-main">
+        <h2 class="bk-title">${L("결제", "Payment")}</h2>
+        <div class="bk-note">${L("프로토타입입니다. 실제로 결제되지 않습니다 (PG 목업).", "Prototype only — no real charge (PG mock).")}</div>
+        <label class="bk-label">${L("카드 번호", "Card number")}${REQ}</label>
+        <input id="pay_card" class="bk-input" inputmode="numeric" placeholder="0000 0000 0000 0000" maxlength="19">
+        <div class="bk-row2">
+          <div><label class="bk-label">${L("유효기간", "Expiry")}${REQ}</label><input id="pay_exp" class="bk-input" placeholder="MM/YY" maxlength="5"></div>
+          <div><label class="bk-label">CVC${REQ}</label><input id="pay_cvc" class="bk-input" inputmode="numeric" placeholder="000" maxlength="4"></div>
+        </div>
+        <label class="bk-label">${L("카드 소유자명", "Cardholder name")}${REQ}</label>
+        <input id="pay_name" class="bk-input" placeholder="GILDONG HONG" value="${escapeHtml(guestFullName(g))}">
+        <label class="bk-agree"><input type="checkbox" id="pay_agree"> <span>${L(`아래 표시된 총액의 결제를 승인하며, 이 예약에 ${bkTermLink("txn", "거래 안내")}가 적용됨을 이해합니다.`, `I authorize payment of the total amount shown below and understand my booking is subject to the ${bkTermLink("txn", "transaction notice")}.`)}</span></label>
+        <p class="bk-err" id="pay_err" style="display:none"></p>
+        <button id="pay_do" class="d-btn-primary btn-m bk-btn">${L("결제하기", "Pay")} ${formatWon(total)}</button>
+        <div class="bk-links"><a href="javascript:void(0)" id="pay_back">${BK_IC.back} ${L("구매자 정보로", "Back to buyer info")}</a></div>
+      </div>
+      <aside class="bk-side">${tkSummaryHtml(lines, total, L)}</aside>
+    </div>
+    ${bkMobileBarHtml(ctx, L("결제하기", "Pay"), L)}
+  </div>`;
+  app.querySelector("[data-mbar-go]")?.addEventListener("click", () => app.querySelector("#pay_do").click());
+  bkWireTerms(app);
+  const pv = (id) => ((app.querySelector("#" + id) || {}).value || "").trim();
+  bkWireReady(app, "#pay_do", () => pv("pay_card").replace(/\s/g, "").length >= 15 && /^\d{2}\/\d{2}$/.test(pv("pay_exp")) && pv("pay_cvc").length >= 3 && !!pv("pay_name") && app.querySelector("#pay_agree").checked);
+  app.querySelector("#pay_card").addEventListener("input", (e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 16); e.target.value = d.replace(/(.{4})/g, "$1 ").trim(); });
+  app.querySelector("#pay_exp").addEventListener("input", (e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + "/" + d.slice(2) : d; });
+  app.querySelector("#pay_back").addEventListener("click", () => { location.hash = "#/ticket/checkout"; });
+  app.querySelector("#pay_do").addEventListener("click", () => {
+    const bad = [];
+    if (pv("pay_card").replace(/\s/g, "").length < 15) bad.push(["pay_card", L("카드 번호를 입력하세요.", "Enter a valid card number.")]);
+    if (!/^\d{2}\/\d{2}$/.test(pv("pay_exp"))) bad.push(["pay_exp", L("유효기간(MM/YY)을 입력하세요.", "Enter expiry (MM/YY).")]);
+    if (pv("pay_cvc").length < 3) bad.push(["pay_cvc", L("CVC를 입력하세요.", "Enter CVC.")]);
+    if (!pv("pay_name")) bad.push(["pay_name", L("카드 소유자명을 입력하세요.", "Enter cardholder name.")]);
+    if (!app.querySelector("#pay_agree").checked) bad.push(["pay_agree", L("결제 승인에 동의해 주세요.", "Please authorize the payment to continue.")]);
+    if (bkShowInvalid(app, bad, "#pay_err", L)) return;
     showLoadingOverlay(L("결제 처리 중…", "Processing…"));
     setTimeout(() => {
       hideLoadingOverlay();
-      const res = createTicketOrder(items, b);
-      uiState.ticketCart = null;
+      const res = createTicketOrder(items, { first: [g.firstName, g.middleName].filter(Boolean).join(" "), last: g.lastName, email: g.email, phone: `${g.phoneCc} ${g.phone}`, nationality: g.nationality });
+      uiState.ticketCart = null; uiState.ticketBuyer = null;
       uiState.ticketLastOrder = res;
       location.hash = "#/ticket/done"; render();
     }, 700);
@@ -2354,100 +3270,242 @@ function createTicketOrder(cartItems, buyer) {
   return { order, issued };
 }
 
-/* ─── 예약완료 (#/ticket/done) ─── */
+/* ─── 구매 완료 (#/ticket/done) — 숙소 완료 화면과 같은 틀 (PO 11-30) ─── */
 function renderTicketDone(app) {
-  const L = (ko, en) => (uiState.lang === "en" ? en : ko);
+  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   const res = uiState.ticketLastOrder;
   if (!res) { location.hash = "#/ticket/search"; return; }
   const { order, issued } = res;
-  const rows = issued.map((c) => `<tr><td style="font-family:monospace">${escapeHtml(c.coupon_no)}</td><td>${escapeHtml(c.coupon_name)}</td><td>${formatWon(c.sell)}</td><td>${escapeHtml(c.use_start_date)}~${escapeHtml(c.use_end_date)}</td></tr>`).join("");
-  app.innerHTML = `<div class="content-wrap" style="max-width:780px;margin:30px auto;padding:0 16px 60px">
-    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:28px;text-align:center;margin-bottom:18px">
-      <div style="font-size:44px">🎫</div>
-      <h2 style="margin:8px 0 4px">${L("예약이 완료되었습니다", "Reservation complete")}</h2>
-      <div style="color:#065f46">${L("주문번호", "Order")} <strong>${escapeHtml(order.order_no)}</strong> · ${L("결제금액", "Paid")} <strong>${formatWon(order.total)}</strong> · ${L("결제완료(목업)", "Paid (mock)")}</div>
+  window.scrollTo(0, 0);
+  const row = (k, v) => `<div><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`;
+  app.innerHTML = `<div class="bk-wrap bk-done">
+    ${bkStepsHtml(3, L, TK_STEPS(L))}
+    <div class="bk-done-card ok">
+      <div class="bk-done-ic">${BK_IC.check}</div>
+      <h2>${L("구매가 완료되었습니다", "Your purchase is complete")}</h2>
+      <span class="bk-badge ok">${L("결제 완료", "Paid")}</span>
+      <div class="bk-done-code"><span>${L("주문번호", "Order No.")}</span><strong>${escapeHtml(order.order_no)}</strong></div>
+      <p class="bk-done-note">${L("쿠폰이 발급되었습니다. 확인 메일을 보내 드렸습니다.", "Your coupons have been issued. A confirmation email has been sent.")}</p>
     </div>
-    <h3 style="font-size:16px;margin:0 0 8px">${L("발급된 쿠폰", "Issued coupons")} (${issued.length})</h3>
-    <table class="tkf-info tkf-issued"><thead><tr><th>${L("쿠폰번호(12자리)", "Coupon No.")}</th><th>${L("쿠폰명", "Coupon")}</th><th>${L("판매가", "Price")}</th><th>${L("사용기간", "Valid")}</th></tr></thead><tbody>${rows}</tbody></table>
-    <div style="margin-top:8px;color:#888;font-size:12px">${L("발급 쿠폰은 어드민 예약·발급현황(S15/S16)에서 조회되고, 현장에서 바코드로 사용 처리됩니다.", "Coupons appear in admin S15/S16 and are used on-site.")}</div>
-    <div style="margin-top:20px;text-align:center"><a href="#/ticket/search" class="btn-cta" style="text-decoration:none">${L("티켓 더 보기", "More tickets")}</a></div>
+    <dl class="bk-sum-dl bk-done-dl">
+      ${row(L("티켓", "Tickets"), order.items.map((x) => `<span class="bk-tk">${BK_IC.ticket()} ${escapeHtml([x.product_name, ticketLevelLabel(x.level, x.level_name, L)].filter(Boolean).join(" · "))} × ${x.qty}</span>`).join("<br>"))}
+      ${row(L("구매자", "Buyer"), `${escapeHtml(order.buyer.name)}<br><span class="sub">${escapeHtml(order.buyer.email)}</span>`)}
+      ${row(L("결제 금액", "Paid"), `<strong>${formatWon(order.total)}</strong>`)}
+    </dl>
+    <div class="bk-done-coupons">
+      <div class="bk-price-h">${L("발급된 쿠폰", "Issued coupons")} (${issued.length})</div>
+      ${issued.map((c) => `<div class="bk-cp-row"><span class="mono">${escapeHtml(c.coupon_no)}</span><span>${escapeHtml(c.coupon_name)}</span><span class="sub">${escapeHtml(fmtYMDw(c.use_start_date))} ~ ${escapeHtml(fmtYMDw(c.use_end_date))}</span></div>`).join("")}
+      <p class="sub">${L("쿠폰(바코드)은 나의 예약 상세에서 볼 수 있습니다.", "Your coupons (barcodes) are in My Bookings.")}</p>
+    </div>
+    <div class="bk-done-actions">
+      <a href="#/mypage" class="d-btn-primary btn-m">${L("예약 확인", "View booking")}</a>
+      <a href="#/" class="d-btn-outline btn-m">${L("홈으로", "Home")}</a>
+    </div>
   </div>`;
 }
 
-/* ─── 로그인 (프로토타입 목업) — 이메일 → 인증번호(신규)/패스워드(기존) → 로그인 ─── */
+/* ═══ 로그인 · 회원가입 · 비밀번호 찾기 (PO 11-30 · 개발환경 /sign-in · /forgot-password 구성 + 새 디자인 규격) ═══
+ *  ① 이메일 → 기존 회원 = ④ 비밀번호(아래 「Forgot the password」) / 새 회원 = ② 인증번호 6칸 → ③ 프로필 입력(이름·미들·성·국적·비밀번호·확인) → 가입·로그인
+ *  ⑤ 비밀번호 찾기 = EMAIL → CODE → PASSWORD 3단계
+ *  - 「New to HIGH1? Sign up」 없음(이메일 한 칸으로 로그인·가입 함께 · PO) · 개발환경 오타 2곳은 바른 문구로(「to sign in」 「code in」)
+ *  - 휴대폰 번호는 가입에서 받지 않음 — 마이페이지 프로필에서(선택) · 프로토타입: 인증번호는 아무 6자리 숫자 */
+const LG_RESEND_SEC = 180;
+function lgCodeBoxesHtml() { return `<div class="lg2-code">${[0, 1, 2, 3, 4, 5].map((i) => `<input class="lg2-cbox" inputmode="numeric" maxlength="1" aria-label="digit ${i + 1}" data-i="${i}">`).join("")}</div>`; }
+function lgWireCodeBoxes(root, onChange) {
+  const boxes = [...root.querySelectorAll(".lg2-cbox")];
+  const val = () => boxes.map((b) => b.value).join("");
+  boxes.forEach((b, i) => {
+    b.addEventListener("input", () => { b.value = b.value.replace(/\D/g, "").slice(-1); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); onChange(val()); });
+    b.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !b.value && boxes[i - 1]) { boxes[i - 1].focus(); boxes[i - 1].value = ""; onChange(val()); } });
+    b.addEventListener("paste", (e) => { const t = ((e.clipboardData || window.clipboardData).getData("text") || "").replace(/\D/g, "").slice(0, 6); if (!t) return; e.preventDefault(); t.split("").forEach((c, k) => { if (boxes[k]) boxes[k].value = c; }); (boxes[Math.min(t.length, 5)]).focus(); onChange(val()); });
+  });
+  return val;
+}
 function renderLogin(app) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   const a = uiState.auth || (uiState.auth = { step: "email", email: DEMO_LOGIN.email, isNew: false, next: "", err: "" });
-  const emailOk = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || "").trim());
-  const box = (inner) => `<div class="login-wrap"><div class="login-card">${inner}</div></div>`;
-  const errHtml = a.err ? `<p class="login-err">${escapeHtml(a.err)}</p>` : "";
+  if (window.__lgTimer) { clearInterval(window.__lgTimer); window.__lgTimer = null; }
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const enRe = /^[A-Za-z][A-Za-z\s'-]*$/;
+  const terms = `<p class="lg2-terms">${L(`로그인 또는 가입하면 high1.com ${bkTermLink("tos", "이용약관")} 및 ${bkTermLink("privacy", "개인정보처리방침")}에 동의한 것으로 봅니다.`, `By signing in or registering, you are deemed to have agreed to the high1.com ${bkTermLink("tos", "Terms of Service")} and ${bkTermLink("privacy", "Privacy Policy")}.`)}</p>`;
+  // 단계 표시 (PO 11-30 A안) — 첫 화면(이메일)은 없음(기존·새 회원을 아직 모름) · 이후 화면 맨 위
+  const STEP_IN = [L("이메일", "Email"), L("비밀번호", "Password")];
+  const STEP_UP = [L("이메일", "Email"), L("인증", "Verify"), L("프로필", "Profile")];
+  const page = (inner, steps) => `<div class="lg2-wrap">${steps ? `<div class="lg2-steps">${steps}</div>` : ""}<div class="lg2-card">${inner}</div></div>`;
+  const backLink = `<div class="lg2-links"><a href="javascript:void(0)" class="js-lg-back">${L("로그인으로 돌아가기", "Back to sign-in")}</a></div>`;
+  const okMsg = a.msg ? `<div class="lg2-ok">${escapeHtml(a.msg)}</div>` : "";
+  const toEmail = () => { Object.assign(a, { step: "email", err: "", msg: "", f: null }); render(); };
+  const after = () => { bkWireTerms(app); app.querySelectorAll(".js-lg-back").forEach((x) => x.addEventListener("click", toEmail)); window.scrollTo(0, 0); };
 
+  /* ② 인증번호 (새 회원) */
   if (a.step === "verify") {
-    app.innerHTML = box(`
-      <h2 class="login-title">${L("이메일 인증", "Verify your email")}</h2>
-      <p class="login-sub">${L("인증번호를 이메일로 보냈습니다.", "We sent a verification code to your email.")}<br><span style="color:#7c3aed">${escapeHtml(a.email)}</span></p>
-      <div class="login-note">${L("프로토타입: 아무 6자리 숫자나 입력하면 통과합니다.", "Prototype: enter any 6 digits.")}</div>
-      <input id="lg_code" class="login-input" inputmode="numeric" maxlength="6" placeholder="000000" style="letter-spacing:8px;text-align:center;font-size:18px">
-      ${errHtml}
-      <button id="lg_verify" class="btn-cta login-btn">${L("인증하기", "Verify email")}</button>
-      <div class="login-links"><a id="lg_back" href="javascript:void(0)">${L("← 이메일 다시 입력", "← Back to sign in")}</a></div>`);
-    app.querySelector("#lg_verify").addEventListener("click", () => {
-      const code = (app.querySelector("#lg_code").value || "").trim();
-      if (!/^\d{6}$/.test(code)) { a.err = L("6자리 숫자를 입력하세요.", "Enter 6 digits."); render(); return; }
-      a.err = ""; a.step = "password"; render();
-    });
-    app.querySelector("#lg_back").addEventListener("click", () => { a.step = "email"; a.err = ""; render(); });
+    if (!a.sentAt) a.sentAt = Date.now();
+    app.innerHTML = page(`
+      <h1 class="lg2-title">${L("이메일 주소를 인증해 주세요", "Verify your email address to sign in")}</h1>
+      <p class="lg2-sub">${L(`${escapeHtml(a.email)} 으로 인증번호를 보냈습니다. 인증번호를 입력해 주세요.`, `We sent a verification code to <b>${escapeHtml(a.email)}</b>. Enter this code to continue.`)}</p>
+      <label class="bk-label">${L("인증번호", "Verification code")}${REQ}</label>
+      ${lgCodeBoxesHtml()}
+      <div class="lg2-info">${L("사용할 수 있는 이메일이면 인증번호가 발송됩니다.", "If this email can be used, a verification code has been sent.")}</div>
+      <p class="lg2-proto">${L("프로토타입: 아무 6자리 숫자나 입력하면 통과합니다.", "Prototype: enter any 6 digits.")}</p>
+      <button id="lg_verify" class="d-btn-primary btn-m lg2-btn" disabled>${L("이메일 인증", "Verify email")}</button>
+      <p class="lg2-resend" id="lg_resend_t"></p>
+      <div class="lg2-links two"><a href="javascript:void(0)" class="js-lg-back">${L("로그인으로 돌아가기", "Back to sign-in")}</a><button type="button" id="lg_resend" class="lg2-linkbtn" disabled>${L("인증번호 다시 받기", "Request new code")}</button></div>
+      ${terms}`, bkStepsHtml(2, L, STEP_UP));
+    const btn = app.querySelector("#lg_verify");
+    const getCode = lgWireCodeBoxes(app, (v) => { btn.disabled = !/^\d{6}$/.test(v); });
+    const tick = () => {
+      const left = Math.max(0, LG_RESEND_SEC - Math.floor((Date.now() - a.sentAt) / 1000));
+      const t = app.querySelector("#lg_resend_t"); if (!t) { clearInterval(window.__lgTimer); return; }
+      t.textContent = left > 0 ? L(`메일이 오지 않았나요? 스팸함을 확인하거나 ${left}초 후 인증번호를 다시 요청하세요.`, `Didn't get an email? Check your spam folder or request another code in ${left} seconds.`) : L("메일이 오지 않았나요? 스팸함을 확인하거나 인증번호를 다시 요청하세요.", "Didn't get an email? Check your spam folder or request another code.");
+      app.querySelector("#lg_resend").disabled = left > 0;
+    };
+    tick(); window.__lgTimer = setInterval(tick, 1000);
+    app.querySelector("#lg_resend").addEventListener("click", () => { a.sentAt = Date.now(); tick(); });
+    btn.addEventListener("click", () => { if (!/^\d{6}$/.test(getCode())) return; Object.assign(a, { step: "profile", err: "", sentAt: 0 }); render(); });
+    after(); app.querySelector(".lg2-cbox").focus();
     return;
   }
 
-  if (a.step === "password") {
-    const heading = a.isNew ? L("비밀번호 설정", "Set your password") : L("비밀번호 입력", "Enter your password");
-    app.innerHTML = box(`
-      <h2 class="login-title">${heading}</h2>
-      <label class="login-label">${L("이메일", "Email")}</label>
-      <input class="login-input" value="${escapeHtml(a.email)}" readonly style="background:#f5f5f2;color:#888">
-      <label class="login-label">${a.isNew ? L("새 비밀번호 (8자 이상)", "New password (8+ chars)") : L("비밀번호", "Password")}</label>
-      <input id="lg_pw" class="login-input" type="password" placeholder="Password" value="${a.email === DEMO_LOGIN.email ? DEMO_LOGIN.password : ""}">
-      ${a.email === DEMO_LOGIN.email ? `<p class="login-note" style="margin-top:6px">${L("데모 계정 기본값이 입력되어 있습니다. 바로 로그인하세요.", "Demo account is pre-filled. Just sign in.")}</p>` : ""}
-      ${errHtml}
-      <button id="lg_submit" class="btn-cta login-btn">${a.isNew ? L("가입하고 로그인", "Register and sign in") : L("로그인", "Sign in")}</button>
-      <div class="login-links"><a id="lg_back" href="javascript:void(0)">${L("← 이메일 다시 입력", "← Back to sign in")}</a></div>`);
-    app.querySelector("#lg_submit").addEventListener("click", () => {
-      const pw = app.querySelector("#lg_pw").value || "";
-      if (a.isNew) {
-        if (pw.length < 8) { a.err = L("비밀번호는 8자 이상이어야 합니다.", "Password must be at least 8 characters."); render(); return; }
-        const members = loadMembers(); members.push({ email: a.email, password: pw }); saveMembers(members);
-      } else {
-        const m = findMember(a.email);
-        if (m && m.password && m.password !== pw) { a.err = L("비밀번호가 일치하지 않습니다.", "Incorrect password."); render(); return; }
-      }
+  /* ③ 프로필 입력 (새 회원) — 개발환경 항목 그대로 */
+  if (a.step === "profile") {
+    const f = a.f || (a.f = { first: "", middle: "", last: "", nat: "" });
+    const natOpts = `<option value="">${L("선택", "Select")}</option>` + NATIONALITIES.map((n) => `<option value="${escapeHtml(n)}" ${f.nat === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
+    const ph = L("영문만 입력", "Use only English letters");
+    app.innerHTML = page(`
+      <h1 class="lg2-title">${L("비밀번호 설정", "Enter your password")}</h1>
+      <p class="lg2-sub">${L("비밀번호를 정하고 이름과 국적을 입력해 주세요.", "Set a password and enter your name and nationality.")}</p>
+      <label class="bk-label">${L("이메일", "Email")}${REQ}</label>
+      <input class="bk-input lg2-ro" value="${escapeHtml(a.email)}" readonly>
+      <label class="bk-label">${L("이름 (First name)", "First name")}${REQ}</label><input id="lg_first" class="bk-input" placeholder="${ph}" value="${escapeHtml(f.first)}">
+      <label class="bk-label">${L("미들네임", "Middle name")}</label><input id="lg_middle" class="bk-input" placeholder="${ph}" value="${escapeHtml(f.middle)}">
+      <label class="bk-label">${L("성 (Last name)", "Last name")}${REQ}</label><input id="lg_last" class="bk-input" placeholder="${ph}" value="${escapeHtml(f.last)}">
+      <label class="bk-label">${L("국적", "Nationality")}${REQ}</label><select id="lg_nat" class="bk-input bk-select">${natOpts}</select>
+      <label class="bk-label">${L("비밀번호", "Password")}${REQ}</label><input id="lg_pw" class="bk-input" type="password" placeholder="${L("비밀번호", "Password")}" autocomplete="new-password">
+      <p class="bk-help">${L("안전을 위해 8자 이상으로 정해 주세요.", "Please use at least 8 characters for a safer password.")}</p>
+      <p class="bk-help">${L("약 10분 안에 가입을 마쳐 주세요.", "Complete registration within about 10 minutes.")}</p>
+      <label class="bk-label">${L("비밀번호 확인", "Confirm password")}${REQ}</label><input id="lg_pw2" class="bk-input" type="password" placeholder="${L("비밀번호 확인", "Confirm password")}" autocomplete="new-password">
+      <p class="bk-err" id="lg_err" style="display:none"></p>
+      <button id="lg_reg" class="d-btn-primary btn-m lg2-btn">${L("가입하고 로그인", "Register and sign in")}</button>
+      ${backLink}
+      ${terms}`, bkStepsHtml(3, L, STEP_UP));
+    const v = (id) => ((app.querySelector("#" + id) || {}).value || "").trim();
+    const pwOk = () => (app.querySelector("#lg_pw").value || "").length >= 8;
+    bkWireReady(app, "#lg_reg", () => enRe.test(v("lg_first")) && enRe.test(v("lg_last")) && (!v("lg_middle") || enRe.test(v("lg_middle"))) && !!v("lg_nat") && pwOk() && app.querySelector("#lg_pw").value === app.querySelector("#lg_pw2").value);
+    app.querySelector("#lg_reg").addEventListener("click", () => {
+      Object.assign(f, { first: v("lg_first"), middle: v("lg_middle"), last: v("lg_last"), nat: v("lg_nat") });
+      const pw = app.querySelector("#lg_pw").value || "", pw2 = app.querySelector("#lg_pw2").value || "";
+      const bad = [];
+      if (!enRe.test(f.first)) bad.push(["lg_first", L("이름을 영문으로 입력하세요.", "Enter your first name in English letters.")]);
+      if (f.middle && !enRe.test(f.middle)) bad.push(["lg_middle", L("미들네임은 영문만 입력하세요.", "Use only English letters.")]);
+      if (!enRe.test(f.last)) bad.push(["lg_last", L("성을 영문으로 입력하세요.", "Enter your last name in English letters.")]);
+      if (!f.nat) bad.push(["lg_nat", L("국적을 선택하세요.", "Select your nationality.")]);
+      if (pw.length < 8) bad.push(["lg_pw", L("비밀번호는 8자 이상이어야 합니다.", "Password must be at least 8 characters.")]);
+      if (!pw2 || pw2 !== pw) bad.push(["lg_pw2", L("비밀번호가 일치하지 않습니다.", "Passwords do not match.")]);
+      if (bkShowInvalid(app, bad, "#lg_err", L)) return;
+      const members = loadMembers(); members.push({ email: a.email, password: pw }); saveMembers(members);
+      saveProfile(a.email, Object.assign({}, loadProfile(a.email) || {}, { email: a.email, firstName: f.first.toUpperCase(), middleName: f.middle.toUpperCase(), lastName: f.last.toUpperCase(), nationality: f.nat, useAsDefault: true }));
       loginSuccess(a.email);
     });
-    app.querySelector("#lg_back").addEventListener("click", () => { a.step = "email"; a.err = ""; render(); });
+    after();
     return;
   }
 
-  // step: email
-  app.innerHTML = box(`
-    <h2 class="login-title">${L("로그인 또는 회원가입", "Sign in or create an account")}</h2>
-    <label class="login-label">${L("이메일", "Email")}</label>
-    <input id="lg_email" class="login-input" type="email" value="${escapeHtml(a.email)}" placeholder="you@example.com">
-    ${errHtml}
-    <button id="lg_continue" class="btn-cta login-btn">${L("이메일로 계속하기", "Continue with email")}</button>
-    <p class="login-terms">${L("로그인·가입 시 High1 이용약관 및 개인정보처리방침에 동의하는 것으로 간주됩니다.", "By continuing you agree to High1's Terms and Privacy Policy.")}</p>`);
+  /* ④ 비밀번호 (기존 회원) — 「Forgot the password」는 여기 (PO) */
+  if (a.step === "password") {
+    app.innerHTML = page(`
+      <h1 class="lg2-title">${L("비밀번호 입력", "Enter your password")}</h1>
+      <label class="bk-label">${L("이메일", "Email")}${REQ}</label>
+      <input class="bk-input lg2-ro" value="${escapeHtml(a.email)}" readonly>
+      <label class="bk-label">${L("비밀번호", "Password")}${REQ}</label>
+      <input id="lg_pw" class="bk-input" type="password" placeholder="${L("비밀번호", "Password")}" autocomplete="current-password" value="${a.email === DEMO_LOGIN.email ? DEMO_LOGIN.password : ""}">
+      <div class="lg2-forgot"><a href="javascript:void(0)" class="js-lg-forgot">${L("비밀번호를 잊으셨나요?", "Forgot the password?")}</a></div>
+      ${a.email === DEMO_LOGIN.email ? `<p class="lg2-proto">${L("데모 계정 비밀번호가 입력되어 있습니다.", "Demo account password is pre-filled.")}</p>` : ""}
+      ${okMsg}
+      <p class="bk-err" id="lg_err" style="${a.err ? "" : "display:none"}">${escapeHtml(a.err || "")}</p>
+      <button id="lg_submit" class="d-btn-primary btn-m lg2-btn">${L("로그인", "Sign in")}</button>
+      ${backLink}
+      ${terms}`, bkStepsHtml(2, L, STEP_IN));
+    app.querySelector("#lg_submit").addEventListener("click", () => {
+      const pw = app.querySelector("#lg_pw").value || "";
+      const m = findMember(a.email);
+      if (!pw) { bkShowInvalid(app, [["lg_pw", L("비밀번호를 입력하세요.", "Enter your password.")]], "#lg_err", L); return; }
+      if (m && m.password && m.password !== pw) { bkShowInvalid(app, [["lg_pw", L("비밀번호가 일치하지 않습니다.", "Incorrect password.")]], "#lg_err", L); return; }
+      a.msg = ""; loginSuccess(a.email);
+    });
+    app.querySelector("#lg_pw").addEventListener("keydown", (e) => { if (e.key === "Enter") app.querySelector("#lg_submit").click(); });
+    app.querySelector(".js-lg-forgot").addEventListener("click", () => { Object.assign(a, { step: "forgot", fstep: "email", femail: a.email, err: "", msg: "" }); render(); });
+    after();
+    return;
+  }
+
+  /* ⑤ 비밀번호 찾기 — EMAIL → CODE → PASSWORD (개발환경 /forgot-password 구성) */
+  if (a.step === "forgot") {
+    const fs = a.fstep || "email";
+    const fsteps = bkStepsHtml(fs === "email" ? 1 : fs === "code" ? 2 : 3, L, [L("이메일", "Email"), L("코드", "Code"), L("새 비밀번호", "Password")]);
+    let body = "";
+    if (fs === "email") body = `<label class="bk-label">${L("이메일", "Email")}${REQ}</label><input id="fp_email" class="bk-input" type="email" placeholder="${L("이메일 주소", "E-mail address")}" value="${escapeHtml(a.femail || "")}">
+        <p class="bk-help">${L("가입된 이메일이면 6자리 코드를 보내 드립니다.", "We'll send a 6-digit code if this email is registered.")}</p>
+        <p class="bk-err" id="fp_err" style="display:none"></p>
+        <button id="fp_go" class="d-btn-primary btn-m lg2-btn">${L("이메일로 계속하기", "Continue with email")}</button>`;
+    else if (fs === "code") body = `<p class="lg2-sub">${L(`${escapeHtml(a.femail)} 으로 보낸 6자리 코드를 입력해 주세요.`, `Enter the 6-digit code we sent to <b>${escapeHtml(a.femail)}</b>.`)}</p>
+        <label class="bk-label">${L("인증번호", "Verification code")}${REQ}</label>${lgCodeBoxesHtml()}
+        <p class="lg2-proto">${L("프로토타입: 아무 6자리 숫자나 입력하면 통과합니다.", "Prototype: enter any 6 digits.")}</p>
+        <button id="fp_go" class="d-btn-primary btn-m lg2-btn" disabled>${L("코드 확인", "Verify code")}</button>`;
+    else body = `<label class="bk-label">${L("새 비밀번호", "New password")}${REQ}</label><input id="fp_pw" class="bk-input" type="password" autocomplete="new-password">
+        <p class="bk-help">${L("안전을 위해 8자 이상으로 정해 주세요.", "Please use at least 8 characters for a safer password.")}</p>
+        <label class="bk-label">${L("새 비밀번호 확인", "Confirm new password")}${REQ}</label><input id="fp_pw2" class="bk-input" type="password" autocomplete="new-password">
+        <p class="bk-err" id="fp_err" style="display:none"></p>
+        <button id="fp_go" class="d-btn-primary btn-m lg2-btn">${L("비밀번호 재설정", "Reset password")}</button>`;
+    app.innerHTML = `<div class="lg2-wrap fp">
+      <div class="lg2-steps">${fsteps}</div>
+      <div class="lg2-fp-head"><span class="lg2-kicker">HIGH1 RESORT</span><h1>${L("계정 접근 복구", "Recover access to your account")}</h1><p>${L("이메일 인증으로 새 비밀번호를 설정합니다.", "Use email verification to set a new password for your account.")}</p></div>
+      <div class="lg2-card"><h2 class="lg2-title sm">${L("비밀번호 재설정", "Reset password")}</h2><p class="lg2-sub">${L("새 비밀번호를 만들기 전에 이메일을 인증해 주세요.", "Verify your email before creating a new password.")}</p>
+        ${body}
+        <div class="lg2-links">${L("비밀번호가 기억나셨나요?", "Remember your password?")} <a href="javascript:void(0)" class="js-lg-back"><b>${L("로그인", "Sign in")}</b></a></div>
+      </div></div>`;
+    const go = app.querySelector("#fp_go");
+    if (fs === "email") {
+      go.addEventListener("click", () => { const e = (app.querySelector("#fp_email").value || "").trim(); if (bkShowInvalid(app, emailRe.test(e) ? [] : [["fp_email", L("올바른 이메일을 입력하세요.", "Enter a valid email.")]], "#fp_err", L)) return; Object.assign(a, { femail: e, fstep: "code" }); render(); });
+    } else if (fs === "code") {
+      const getCode = lgWireCodeBoxes(app, (v) => { go.disabled = !/^\d{6}$/.test(v); });
+      go.addEventListener("click", () => { if (/^\d{6}$/.test(getCode())) { a.fstep = "password"; render(); } });
+      app.querySelector(".lg2-cbox").focus();
+    } else {
+      go.addEventListener("click", () => {
+        const pw = app.querySelector("#fp_pw").value || "", pw2 = app.querySelector("#fp_pw2").value || "";
+        const bad = []; if (pw.length < 8) bad.push(["fp_pw", L("비밀번호는 8자 이상이어야 합니다.", "Password must be at least 8 characters.")]); if (!pw2 || pw2 !== pw) bad.push(["fp_pw2", L("비밀번호가 일치하지 않습니다.", "Passwords do not match.")]);
+        if (bkShowInvalid(app, bad, "#fp_err", L)) return;
+        const ms = loadMembers(); const m = ms.find((x) => String(x.email || "").toLowerCase() === String(a.femail).toLowerCase()); if (m) { m.password = pw; saveMembers(ms); }
+        Object.assign(a, { step: "password", email: a.femail, isNew: false, fstep: "email", msg: L("비밀번호를 다시 설정했습니다. 새 비밀번호로 로그인해 주세요.", "Your password has been reset. Please sign in with your new password.") }); render();
+      });
+    }
+    after();
+    return;
+  }
+
+  /* ① 이메일 */
+  app.innerHTML = page(`
+    <h1 class="lg2-title">${L("로그인 또는 새 계정 만들기", "Sign in or create a new account")}</h1>
+    <p class="lg2-sub">${L("High1.com 계정으로 로그인해 서비스를 이용할 수 있습니다.", "You can sign in using your High1.com account to access our services.")}</p>
+    <label class="bk-label">${L("이메일", "Email")}${REQ}</label>
+    <input id="lg_email" class="bk-input" type="email" value="${escapeHtml(a.email)}" placeholder="${L("이메일 주소", "E-mail address")}" autocomplete="email">
+    <p class="bk-err" id="lg_err" style="display:none"></p>
+    <button id="lg_continue" class="d-btn-primary btn-m lg2-btn">${L("이메일로 계속하기", "Continue with email")}</button>
+    ${terms}`);
   const go = () => {
     const email = (app.querySelector("#lg_email").value || "").trim();
-    if (!emailOk(email)) { a.err = L("올바른 이메일을 입력하세요.", "Enter a valid email."); render(); return; }
-    a.email = email; a.err = "";
-    a.isNew = !findMember(email);
+    if (bkShowInvalid(app, emailRe.test(email) ? [] : [["lg_email", L("올바른 이메일을 입력하세요.", "Enter a valid email.")]], "#lg_err", L)) return;
+    Object.assign(a, { email, err: "", msg: "", isNew: !findMember(email), f: null, sentAt: 0 });
     a.step = a.isNew ? "verify" : "password";
     render();
   };
   app.querySelector("#lg_continue").addEventListener("click", go);
   app.querySelector("#lg_email").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  after();
 }
 
 function loginSuccess(email) {
+  if (window.__lgTimer) { clearInterval(window.__lgTimer); window.__lgTimer = null; }
   setSession(email);
   const next = (uiState.auth && uiState.auth.next) || "#/";
   uiState.auth = { step: "email", email: DEMO_LOGIN.email, isNew: false, next: "", err: "" };
@@ -2455,13 +3513,17 @@ function loginSuccess(email) {
   render();
 }
 
-/** GNB 상태 반영 — 로그인 시 Sign in/up 버튼 미노출(Figma), Mypage의 Log out 노출 */
+/** GNB 상태 반영 — 비로그인 = Sign in만 · 로그인 = My page만 (PO 11-27) */
 function renderAuthGnb() {
   const u = currentUser();
   const btn = document.getElementById("signinBtn");
   if (btn) btn.style.display = u ? "none" : "";           // 로그인 완료 시 버튼 미노출
+  const my = document.getElementById("myNav");
+  if (my) my.style.display = u ? "" : "none";             // 비로그인 시 My page 숨김
   const logoutItem = document.getElementById("myLogout");
-  if (logoutItem) logoutItem.style.display = u ? "block" : "none"; // Log out은 로그인 시만
+  if (logoutItem) logoutItem.style.display = u ? "" : "none"; // Log out은 로그인 시만 (""= 다른 줄과 같은 모양 · 11-27 겹침 수정)
+  ["signinBtnM", "signinBtnD"].forEach((id) => { const b = document.getElementById(id); if (b) b.style.display = u ? "none" : ""; }); // 모바일 상단 · 메뉴판 맨 위
+  const lo = document.getElementById("logoutBtnD"); if (lo) lo.style.display = u ? "" : "none"; // 모바일 메뉴판 맨 아래 Log out (PO 11-27)
 }
 
 /* ═══════════════════ 숙소 예약 흐름 (프런트) — 로그인 필수 ═══════════════════ */
@@ -2492,19 +3554,35 @@ function bookingContext(b) {
     const row = inventoryRow(product, ymd);
     if (row) deposit += Math.max(0, parseInt(String(row.price).replace(/\D/g, ""), 10) || 0);
   }
-  return { product, room, place, ev, deposit, nights: (ev.nights || []).length };
+  // 패키지 — 고른 티켓(b.pkgQty: { 결합티켓 idx: 장수 })
+  let pkg = null;
+  if (isPkgProduct(product)) {
+    const opts = pkgOptionsF(product, b.ci, b.co);
+    const q = b.pkgQty || {};
+    const lines = opts.filter((o) => (q[o.idx] || 0) > 0).map((o) => Object.assign({}, o, { qty: q[o.idx] }));
+    pkg = { opts, lines, qty: lines.reduce((s, l) => s + l.qty, 0), sell: lines.reduce((s, l) => s + l.sell * l.qty, 0), deposit: lines.reduce((s, l) => s + l.deposit * l.qty, 0) };
+  }
+  return { product, room, place, ev, deposit, nights: (ev.nights || []).length, pkg, total: ev.totalPrice + (pkg ? pkg.sell : 0) };
 }
 
 /** 카드/[Select Room] → 예약 진입(날짜·재고 확인 + 로그인 필수 + 선택적 로딩) */
 function startBooking(productId, opts) {
   const ci = uiState.searchDraft && uiState.searchDraft.ci;
   const co = uiState.searchDraft && uiState.searchDraft.co;
-  if (!ci || !co) { alert("체크인·체크아웃 날짜를 먼저 선택해 주세요."); return; }
+  if (!ci || !co) { uiAlert("체크인·체크아웃 날짜를 먼저 선택해 주세요."); return; }
   const pax = JSON.parse(JSON.stringify(normalizePax()));
   const b = { productId, ci, co, pax, guest: null, agree: false, holdUntil: null, result: null };
   const ctx = bookingContext(b);
-  if (!ctx) { alert("상품 정보를 찾을 수 없습니다."); return; }
-  if (ctx.ev.state !== "ok") { alert("현재 예약할 수 없는 상품입니다. (마감·재고·판매기간 확인)"); return; }
+  if (!ctx) { uiAlert("상품 정보를 찾을 수 없습니다."); return; }
+  if (ctx.ev.state !== "ok") { uiAlert("현재 예약할 수 없는 상품입니다. (마감·재고·판매기간 확인)"); return; }
+  if (isPkgProduct(ctx.product)) {
+    if ((pax.rooms || []).length > 1) { uiAlert(uiState.lang === "en" ? "Packages can be booked for 1 room per reservation. Please set rooms to 1." : "패키지는 예약 1건에 객실 1개만 예약할 수 있습니다. 객실 수를 1로 바꿔 주세요."); return; }
+    if (!ctx.pkg.opts.length) { uiAlert(uiState.lang === "en" ? "No tickets are available for this package." : "이 패키지에서 고를 수 있는 티켓이 없습니다."); return; }
+    // 티켓은 객실 상세 팝업에서 고른다 (PO 11-26). 카드를 바로 누른 경우 등 티켓이 없으면 팝업을 연다
+    const q = (opts && opts.pkgQty) || {};
+    if (!Object.values(q).some((v) => v > 0)) { openRoomDetail(productId); return; }
+    b.pkgQty = Object.assign({}, q);
+  }
   uiState.booking = b;
   if (!requireLogin("#/booking")) return; // 미로그인 → 로그인 후 #/booking 복귀
   if (opts && opts.loading) {
@@ -2516,31 +3594,119 @@ function startBooking(productId, opts) {
   }
 }
 
-/** 예약 요약 카드 (booking / payment 공용) */
+/** 예약 요약 카드 (booking / payment 공용 · 디자인 D안 · 11-27) */
+const BK_IC = {
+  ticket: () => gnbIco("ticket", 16),
+  check: `<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="28" fill="#f3ebfc"/><path d="M18 28.5l6.5 6.5L38 21.5" stroke="#743ba3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  wait: `<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="28" fill="#fff7ed"/><circle cx="28" cy="28" r="12" stroke="#c2410c" stroke-width="2.5"/><path d="M28 21v7l4.5 3" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  clock: `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7.1"/><path d="M10 6.5V10l2.5 1.7"/></svg>`,
+  back: `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.0833 5L7.08325 10L12.0833 15"/></svg>`,
+};
+function bkStepsHtml(cur, L, names) {
+  names = names || [L("투숙자 정보", "Guest"), L("결제", "Payment"), L("완료", "Done")];
+  const ck = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>`;
+  return `<ol class="bk-steps d">${names.map((n, i) => { const st = i + 1 < cur ? "done" : i + 1 === cur ? "on" : ""; return `<li class="${st}"><i>${st === "done" ? ck : i + 1}</i><span>${escapeHtml(n)}</span></li>`; }).join('<li class="bar" aria-hidden="true"></li>')}</ol>`;
+}
+function bkGuestText(pax, L) {
+  const r = (pax && pax.rooms && pax.rooms[0]) || { adults: 2, children: 0 };
+  return dGuestText({ adults: (pax.rooms || []).reduce((s, x) => s + (x.adults || 0), 0) || r.adults, children: (pax.rooms || []).reduce((s, x) => s + (x.children || 0), 0) }, L);
+}
 function bookingSummaryHtml(ctx, b, L) {
   const placeName = escapeHtml(ctx.place ? (localizeField(ctx.place, "place_name") || ctx.place.place_name || "") : "");
-  const roomName  = escapeHtml(ctx.room ? (ctx.room.room_name || ctx.room.room_code || "") : "");
-  const prodName  = escapeHtml((uiState.lang === "zh" && ctx.product.name_zh) || ctx.product.name_en || ctx.product.name || "");
-  const rooms = (b.pax && b.pax.rooms) || [];
-  const adults = rooms.reduce((s, r) => s + (r.adults || 0), 0);
-  const children = rooms.reduce((s, r) => s + (r.children || 0), 0);
-  const paxLine = `${L("성인", "Adults")} ${adults} · ${L("아동", "Children")} ${children} · ${rooms.length} ${L("객실", "room(s)")}`;
+  const roomName = escapeHtml(ctx.room ? (localizeField(ctx.room, "room_name") || ctx.room.room_name || ctx.room.room_code || "") : "");
+  const prodName = escapeHtml((uiState.lang === "zh" && ctx.product.name_zh) || (uiState.lang === "ko" && ctx.product.name_ko) || ctx.product.name_en || ctx.product.name || "");
+  const img = (cardImagesF(ctx.product, ctx.room)[0] || {}).data_url || "";
+  const pkg = !!ctx.pkg;
   const cancel = ctx.ev.cancelLine || "";
-  const isFree = /무료취소/.test(cancel);
   return `<div class="bk-summary">
-    <div class="bk-sum-head">${placeName}</div>
-    <div class="bk-sum-room">${roomName} · ${prodName}</div>
-    <table class="bk-sum-tbl">
-      <tr><th>${L("체크인", "Check-in")}</th><td>${escapeHtml(b.ci)}</td></tr>
-      <tr><th>${L("체크아웃", "Check-out")}</th><td>${escapeHtml(b.co)}</td></tr>
-      <tr><th>${L("숙박", "Nights")}</th><td>${ctx.nights} ${L("박", "night(s)")}</td></tr>
-      <tr><th>${L("인원", "Guests")}</th><td>${paxLine}</td></tr>
-    </table>
-    <div class="bk-cancel ${isFree ? "free" : "no"}">${escapeHtml(cancel || L("취소 및 환불불가", "Non-refundable"))}</div>
-    <div class="bk-total"><span>${L("결제 금액", "Total")}</span><strong>${formatWon(ctx.ev.totalPrice)}</strong></div>
+    ${img ? `<div class="bk-sum-img"><img src="${escapeHtml(img)}" alt=""></div>` : ""}
+    <div class="bk-sum-body">
+      <div class="d-ovl-row"><span class="d-ovl">${placeName}</span><span class="rec-kind ${pkg ? "pkg" : ""}">${escapeHtml(pkg ? L("패키지", "Package") : L("룸온리", "Room Only"))}</span></div>
+      <div class="bk-sum-prod">${prodName}</div>
+      <div class="bk-sum-room">${roomName}</div>
+      <dl class="bk-sum-dl">
+        <div><dt>${L("체크인", "Check-in")}</dt><dd>${escapeHtml(fmtYMDw(b.ci))}</dd></div>
+        <div><dt>${L("체크아웃", "Check-out")}</dt><dd>${escapeHtml(fmtYMDw(b.co))}</dd></div>
+        <div><dt>${L("숙박", "Nights")}</dt><dd>${escapeHtml(dNightsTxt(ctx.nights, L))}</dd></div>
+        <div><dt>${L("인원", "Guests")}</dt><dd>${escapeHtml(bkGuestText(b.pax || {}, L))}</dd></div>
+      </dl>
+      <div class="bk-cancel ${ctx.ev.cancelFree ? "free" : "no"}">${escapeHtml(cancel || L("취소 및 환불불가", "Non-refundable"))}</div>
+      <div class="bk-price">
+        <div class="bk-price-h">${L("요금 상세", "Price details")}</div>
+        <div class="bk-price-row"><span>${L("객실", "Room")} 1 × ${escapeHtml(dNightsTxt(ctx.nights, L))}</span><b>${formatWon(ctx.ev.totalPrice)}</b></div>
+        ${pkg ? (ctx.pkg.lines.length ? ctx.pkg.lines.map((l) => `<div class="bk-price-row"><span>${BK_IC.ticket()} ${escapeHtml(pkgOptNameF(l, L))} × ${l.qty}<small>${L("사용기간", "Valid")} ${escapeHtml(fmtYMDw(l.spec.use_start_date) || "-")} ~ ${escapeHtml(fmtYMDw(l.spec.use_end_date) || "-")}</small></span><b>${formatWon(l.sell * l.qty)}</b></div>`).join("") : `<div class="bk-price-row muted"><span>${L("티켓을 1장 이상 골라 주세요", "Choose at least 1 ticket")}</span><b>—</b></div>`) : ""}
+        <div class="bk-price-row"><span>${L("부가세", "VAT")}</span><b class="bk-vat">${L("포함", "Included")}</b></div>
+        ${pkg ? `<div class="bk-pkg-note">${L("패키지 전체로만 취소할 수 있습니다. 티켓을 1장이라도 사용하면 취소할 수 없습니다.", "Cancellation applies to the whole package. It cannot be cancelled once any ticket is used.")}</div>` : ""}
+      </div>
+      <div class="bk-total"><span>${L("결제 금액", "Total")}</span><strong>${formatWon(ctx.total)}</strong></div>
+    </div>
   </div>`;
 }
+/** 휴대폰 하단 고정 — 총액 + 다음 버튼 (PO 11-27 · 누르면 본문 버튼과 같은 동작) */
+function bkMobileBarHtml(ctx, label, L) {
+  // 환불불가 띠 (PO 11-30 · 휴대폰만) — 요약 상자의 빨간 「환불불가」 줄이 위로 스크롤되어 사라지면 하단 바 위에 붙음
+  const nr = ctx.ev && !ctx.ev.cancelFree ? `<div class="bk-mbar-nr" aria-hidden="true">${escapeHtml(ctx.ev.cancelLine || L("취소 및 환불불가", "Non-refundable"))}</div>` : "";
+  return `<div class="bk-mbar">${nr}<div class="bk-mbar-t"><span>${L("결제 금액", "Total")}</span><strong>${formatWon(ctx.total)}</strong></div><button type="button" class="d-btn-primary btn-m" data-mbar-go>${escapeHtml(label)}</button></div>`;
+}
 
+/** 예약 약관 팝업 원문 (context/약관/ · 영문·간체 원문 그대로 · 한국어 원문 없음 → 한국어 화면은 영문 표시) — PO 11-30 */
+const BK_TERMS = {"tos": {"en": ["Terms of Service", "1. General\n\nWelcome to the High1 Resort Foreign Reservation Website (“Website”). By accessing or using this Website, you agree to these Terms of Service.\n\n2. Eligibility\n\n* This Website is exclusively for international (non-Korean) guests.\n* The Company reserves the right to request passport or identification for verification.\n* Reservations made by guests who do not meet the eligibility requirements may be cancelled.\n\n3. Reservation\n\n* Reservations are subject to room availability.\n* A reservation is confirmed only after full payment has been successfully processed and a confirmation email or voucher has been issued.\n* Guests are responsible for ensuring that all reservation information is accurate.\n\n4. Check-in & Check-out\n\n* Guests must present a valid passport and reservation confirmation upon check-in.\n* Standard check-in and check-out times are subject to the resort’s operating policy.\n* Early check-in and late check-out are subject to availability and may incur additional charges.\n\n5. Payment\n\n* All prices are shown in Korean Won (KRW) unless otherwise stated.\n* Taxes and service charges are included unless specified otherwise.\n* Additional charges incurred during the stay shall be paid at check-out.\n\n6. Guest Responsibilities\n\nGuests agree to:\n\n* Comply with all resort rules and regulations.\n* Respect other guests and resort property.\n* Be responsible for any damage caused during their stay.\n\n7. Limitation of Liability\n\nHigh1 Resort shall not be liable for:\n\n* Loss or damage caused by force majeure, including natural disasters.\n* Delays caused by weather, transportation disruption, or government restrictions.\n* Loss of personal belongings unless required by applicable law.\n\n8. Modification\n\nHigh1 Resort reserves the right to modify these Terms at any time. Updated Terms become effective immediately upon publication.\n\n9. Governing Law\n\nThese Terms shall be governed by the laws of the Republic of Korea."], "zh": ["服务条款", "1. 总则\n\n欢迎使用 High1 Resort 外国旅客预订网站（“本网站”）。访问或使用本网站，即表示您同意本服务条款。\n\n2. 使用资格\n\n* 本网站仅供国际旅客（非韩国籍旅客）使用。\n* 公司保留要求提供护照或身份证明文件以进行核验的权利。\n* 不符合使用资格要求的旅客所作预订可能会被取消。\n\n3. 预订\n\n* 所有预订均视客房供应情况而定。\n* 仅在全额付款成功处理且确认邮件或凭证已发出后，预订方视为确认。\n* 旅客有责任确保所有预订信息准确无误。\n\n4. 入住与退房\n\n* 旅客办理入住时须出示有效护照及预订确认信息。\n* 标准入住及退房时间以度假村运营政策为准。\n* 提前入住及延迟退房须视客房供应情况而定，并可能产生额外费用。\n\n5. 付款\n\n* 除非另有说明，所有价格均以韩元（KRW）显示。\n* 除非另有注明，税费及服务费均已包含在内。\n* 入住期间产生的额外费用应于退房时支付。\n\n6. 旅客责任\n\n旅客同意：\n\n* 遵守度假村的所有规则及规定。\n* 尊重其他旅客及度假村财产。\n* 对其入住期间造成的任何损坏承担责任。\n\n7. 责任限制\n\nHigh1 Resort 对以下事项不承担责任：\n\n* 因自然灾害等不可抗力造成的损失或损害。\n* 因天气、交通中断或政府限制导致的延误。\n* 个人物品遗失，但适用法律另有要求的除外。\n\n8. 修改\n\nHigh1 Resort 保留随时修改本条款的权利。更新后的条款自发布之日起立即生效。\n\n9. 适用法律\n\n本条款受大韩民国法律管辖。"]}, "privacy": {"en": ["Privacy Policy", "1. Personal Information Collected\n\nWe may collect:\n\n* Full Name\n* Nationality\n* Passport Number (if required)\n* Date of Birth\n* Email Address\n* Phone Number\n* Payment Information\n* Reservation Details\n\n2. Purpose of Collection\n\nYour personal information is collected to:\n\n* Process reservations\n* Verify guest identity\n* Provide customer support\n* Send reservation confirmations\n* Comply with applicable legal obligations\n* Improve our services\n\n3. Information Sharing\n\nYour information may be shared only with:\n\n* High1 Resort operating departments\n* Authorized payment processors\n* Government authorities where required by law\n\nWe do not sell or rent your personal information.\n\n4. Data Security\n\nWe implement reasonable administrative, technical, and physical safeguards to protect your personal information.\n\n5. Data Retention\n\nPersonal information is retained only for the period necessary to fulfill the purposes described above or as required by applicable law.\n\n6. Your Rights\n\nYou may request:\n\n* Access to your personal information\n* Correction of inaccurate information\n* Deletion of personal information where legally permitted\n* Withdrawal of consent where applicable\n\n7. Contact\n\nFor privacy-related inquiries, please contact:\n\nHigh1 Resort Customer Service\nTel: +82-1588-7789"], "zh": ["隐私政策", "1. 收集的个人信息\n\n我们可能会收集以下信息：\n\n* 姓名\n* 国籍\n* 护照号码（如有需要）\n* 出生日期\n* 电子邮箱地址\n* 电话号码\n* 付款信息\n* 预订详情\n\n2. 收集目的\n\n我们收集您的个人信息用于以下目的：\n\n* 处理预订\n* 核实旅客身份\n* 提供客户支持\n* 发送预订确认信息\n* 遵守适用的法律义务\n* 改进我们的服务\n\n3. 信息共享\n\n您的信息仅可能与以下对象共享：\n\n* High1 Resort 运营部门\n* 经授权的付款处理机构\n* 法律要求情况下的政府机关\n\n我们不会出售或出租您的个人信息。\n\n4. 数据安全\n\n我们采取合理的管理、技术及物理保护措施，以保护您的个人信息。\n\n5. 数据保留\n\n个人信息仅在实现上述目的所需期间内保留，或根据适用法律要求保留。\n\n6. 您的权利\n\n您可以请求：\n\n* 查阅您的个人信息\n* 更正不准确的信息\n* 在法律允许的范围内删除个人信息\n* 在适用情况下撤回同意\n\n7. 联系方式\n\n如有隐私相关咨询，请联系：\n\nHigh1 Resort 客户服务\n电话：+82-1588-7789"]}, "refund": {"en": ["Cancellation & Refund Policy", "Cancellation Policy\n\nReservations may be cancelled free of charge until 72 hours prior to 12:00 AM (00:00) on the scheduled check-in date, based on Korea Standard Time (KST, UTC+9).\n\nThe following cancellation policy applies to cancellations made within 72 hours prior to 12:00 AM (00:00 KST) on the scheduled check-in date.\n\nCancellation Timing   Cancellation Fee\nMore than 72 hours before 12:00 AM (00:00 KST) on the scheduled check-in date   Free Cancellation\nWithin 72 hours before 12:00 AM (00:00 KST) on the scheduled check-in date   100% of the reservation amount (Non-refundable)\nNo-show   100% of the reservation amount (Non-refundable)\n\nRefund Policy\n\nEligible refunds will be processed to the original payment method.\nProcessing time may vary depending on the payment provider or card issuer.\nNo refund will be provided for cancellations made within 72 hours prior to 12:00 AM (00:00 KST) on the scheduled check-in date or for no-shows.\n\nReservation Changes\n\nReservation changes are subject to room availability and applicable rate differences. Any change request made within 72 hours prior to 12:00 AM (00:00 KST) on the scheduled check-in date may be treated as a cancellation followed by a new reservation.\n\nForce Majeure\n\nIn the event of natural disasters, government restrictions, or other force majeure circumstances, High1 Resort reserves the right to review refund requests on a case-by-case basis in accordance with applicable laws and internal policies.\n\nImportant Notes\n\nAll cancellation deadlines are calculated based on 12:00 AM (00:00) on the scheduled check-in date in Korea Standard Time (KST, UTC+9), regardless of the guest’s local time zone.\nFree cancellation is available until 72 hours before 12:00 AM (00:00 KST) on the scheduled check-in date.\nCancellations made within this 72-hour period are non-refundable, and a cancellation fee equal to 100% of the reservation amount will apply.\nPromotional rates, special packages, or event products may be subject to separate cancellation policies, which will be specified on the respective product page.\nAdditional services purchased separately may be subject to different cancellation and refund conditions."], "zh": ["取消与退款政策", "取消政策\n\n旅客可在预定入住日期当天 12:00 AM（00:00）前 72 小时之前免费取消预订，时间以韩国标准时间（KST，UTC+9）为准。\n\n如在预定入住日期当天 12:00 AM（00:00 KST）前 72 小时内取消预订，将适用以下取消政策。\n\n取消时间   取消费用\n预定入住日期当天 12:00 AM（00:00 KST）前超过 72 小时   免费取消\n预定入住日期当天 12:00 AM（00:00 KST）前 72 小时内   预订金额的 100%（不可退款）\n未入住（No-show）   预订金额的 100%（不可退款）\n\n退款政策\n\n* 符合条件的退款将退回至原付款方式。\n* 处理时间可能因付款服务提供商或发卡机构而异。\n* 对于在预定入住日期当天 12:00 AM（00:00 KST）前 72 小时内取消的预订或未入住情形，恕不退款。\n\n预订变更\n\n预订变更须视客房供应情况及适用房价差额而定。任何在预定入住日期当天 12:00 AM（00:00 KST）前 72 小时内提出的变更请求，可能会被视为取消原预订并重新预订。\n\n不可抗力\n\n如发生自然灾害、政府限制或其他不可抗力情形，High1 Resort 保留根据适用法律及内部政策逐案审查退款请求的权利。\n\n重要说明\n\n* 所有取消期限均以预定入住日期当天 12:00 AM（00:00）的韩国标准时间（KST，UTC+9）为基准计算，不受旅客所在地时区影响。\n* 可在预定入住日期当天 12:00 AM（00:00 KST）前 72 小时之前免费取消。\n* 在该 72 小时期限内取消的预订不可退款，并将收取相当于预订金额 100% 的取消费用。\n* 促销房价、特别套餐或活动产品可能适用单独的取消政策，相关政策将在对应产品页面列明。\n* 单独购买的附加服务可能适用不同的取消及退款条件。"]}};
+/** 필수 표시 — 필수 칸은 *만 · 선택 칸은 표시 없음 (PO 11-30 · 개발환경과 같게) */
+const REQ = `<em class="bk-req" aria-hidden="true">*</em>`;
+/** 약관 링크 — 누르면 팝업 (체크박스는 바뀌지 않음) · key: tos / privacy / refund / txn(준비 중) */
+function bkTermLink(key, label) { return `<a href="javascript:void(0)" class="bk-term-link" data-bk-term="${key}">${label}</a>`; }
+function bkTermsModal(key) {
+  const lang = uiState.lang === "zh" ? "zh" : "en";
+  const t = BK_TERMS[key];
+  const title = t ? t[lang][0] : (uiState.lang === "ko" ? "거래 안내" : "Transaction notice");
+  const body = t ? escapeHtml(t[lang][1]) : escapeHtml(uiState.lang === "ko" ? "문구 준비 중입니다. (원문 미확보 · 프로토타입)" : "This notice is being prepared. (Prototype — original text not yet received)");
+  const el = document.createElement("div");
+  el.className = "bk-terms-dim";
+  el.innerHTML = `<div class="bk-terms" role="dialog" aria-modal="true"><div class="bk-terms-h"><h3>${escapeHtml(title)}</h3><button type="button" class="bk-terms-x" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div><div class="bk-terms-b">${body}</div></div>`;
+  const close = () => { el.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest(".bk-terms-x")) close(); });
+  document.addEventListener("keydown", esc);
+  document.body.appendChild(el);
+}
+/** 입력 검사 표시 (PO 11-30) — 틀린 칸 전부 빨간 테두리(체크박스는 동의 줄 전체) · 첫 칸으로 화면 이동 · 고치면 그 칸 표시 해제
+ *  bad = [[id, 문구]] · 한 칸만 틀리면 그 문구, 여러 칸이면 공통 문구. 틀린 칸이 있으면 true */
+function bkShowInvalid(app, bad, errSel, L) {
+  const errEl = app.querySelector(errSel);
+  app.querySelectorAll(".bk-invalid").forEach((x) => x.classList.remove("bk-invalid"));
+  if (!bad.length) { if (errEl) errEl.style.display = "none"; return false; }
+  const els = bad.map(([id]) => { const el = app.querySelector("#" + id); return el && el.type === "checkbox" ? el.closest(".bk-agree") : el; }).filter(Boolean);
+  els.forEach((el) => {
+    el.classList.add("bk-invalid");
+    const src = el.matches(".bk-agree") ? el.querySelector("input") : el;
+    const clear = () => { el.classList.remove("bk-invalid"); if (!app.querySelector(".bk-invalid") && errEl) errEl.style.display = "none"; };
+    src.addEventListener(src.type === "checkbox" || src.tagName === "SELECT" ? "change" : "input", clear, { once: true });
+  });
+  if (errEl) { errEl.textContent = bad.length === 1 ? bad[0][1] : L("빨간색으로 표시된 칸을 확인해 주세요.", "Please check the fields marked in red."); errEl.style.display = "block"; }
+  els[0].scrollIntoView({ block: "center", behavior: "smooth" });
+  return true;
+}
+/** 버튼 준비 표시 (PO 11-30) — 필수를 다 채우기 전엔 회색, 다 채우면 보라 · 회색이어도 눌림(누르면 틀린 칸 빨간 테두리) */
+function bkWireReady(app, btnSel, isReady) {
+  const btns = [app.querySelector(btnSel), app.querySelector("[data-mbar-go]")].filter(Boolean);
+  const upd = () => { const on = isReady(); btns.forEach((b) => { b.classList.toggle("is-off", !on); b.setAttribute("aria-disabled", on ? "false" : "true"); }); };
+  const main = app.querySelector(".bk-main") || app;
+  if (main) { main.addEventListener("input", upd); main.addEventListener("change", upd); }
+  upd();
+}
+/** 하단 바 환불불가 띠 켜고 끄기 — 요약 상자의 취소 줄 아래 끝이 화면 위로 지나가면 표시 */
+function bkWireNrBand(app) {
+  if (window.__bkNrScroll) window.removeEventListener("scroll", window.__bkNrScroll);
+  const band = app.querySelector(".bk-mbar-nr"), line = app.querySelector(".bk-summary .bk-cancel");
+  if (!band || !line) { window.__bkNrScroll = null; return; }
+  const upd = () => { if (!document.body.contains(band)) { window.removeEventListener("scroll", upd); return; } band.classList.toggle("on", line.getBoundingClientRect().bottom < 0); };
+  window.__bkNrScroll = upd;
+  window.addEventListener("scroll", upd, { passive: true });
+  upd();
+}
+function bkWireTerms(app) {
+  app.querySelectorAll("[data-bk-term]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); bkTermsModal(a.dataset.bkTerm); }));
+}
 /** 1. 예약 (Who's staying) — 투숙자만 입력 */
 function renderBooking(app) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
@@ -2548,7 +3714,7 @@ function renderBooking(app) {
   const b = uiState.booking;
   const ctx = b && bookingContext(b);
   if (!ctx) { location.hash = "#/"; return; }
-  if (ctx.ev.state !== "ok") { alert(L("예약할 수 없는 상품입니다.", "This product is not bookable.")); location.hash = "#/"; return; }
+  if (ctx.ev.state !== "ok") { uiAlert(L("예약할 수 없는 상품입니다.", "This product is not bookable.")); location.hash = "#/"; return; }
   window.scrollTo(0, 0);
   const u = currentUser();
   // 프로필 기본 투숙객 정보 자동채움 (토글 ON) — 이미 입력 중이면 그 값 우선
@@ -2567,33 +3733,68 @@ function renderBooking(app) {
   const ccOpts = PHONE_CCS.map((c) => `<option value="${escapeHtml(c)}" ${g.phoneCc === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
   const autoNote = auto ? `<div class="bk-autofill">✓ ${L("프로필의 기본 투숙객 정보를 불러왔습니다. 필요 시 수정하세요.", "Loaded default guest info from your profile. Edit if needed.")}</div>` : "";
 
+  // 패키지 — 고른 티켓 확인만 (고르기는 객실 상세 팝업 · PO 11-26). [티켓 변경] = 팝업을 다시 열어 바꿈(투숙자 입력은 유지)
+  const pkgPickHtml = ctx.pkg ? `
+        <h2 class="bk-title">${L("선택한 티켓", "Your tickets")}</h2>
+        <div class="pkg-chosen">${ctx.pkg.lines.map((l) => `<div class="pkg-chosen-row">
+            <div><div class="pkg-pick-name">${BK_IC.ticket()} ${escapeHtml(pkgOptNameF(l, L))} × ${l.qty}</div><div class="pkg-pick-meta">${L("사용기간", "Valid")} ${escapeHtml(fmtYMDw(l.spec.use_start_date) || "-")} ~ ${escapeHtml(fmtYMDw(l.spec.use_end_date) || "-")}</div></div>
+            <b>${formatWon(l.sell * l.qty)}</b>
+          </div>`).join("")}</div>
+        <button type="button" class="d-btn-outline bk-pkg-change" id="bk_pkg_change">${L("티켓 변경", "Change tickets")}</button>
+        <p class="bk-note" style="margin-top:8px">${L("쿠폰 사용기간은 티켓마다 정해져 있습니다. 체크아웃 후에도 사용기간 안이면 쓸 수 있습니다.", "Each ticket has its own valid period. You can use it after check-out within that period.")}</p>
+        <div class="bk-sep"></div>` : "";
+
   app.innerHTML = `<div class="bk-wrap">
-    <div class="bk-steps"><span class="on">1 ${L("투숙자 정보", "Guest")}</span><span>2 ${L("결제", "Payment")}</span><span>3 ${L("완료", "Done")}</span></div>
+    ${bkStepsHtml(1, L)}
     <div class="bk-grid">
       <div class="bk-main">
+        ${pkgPickHtml}
         <h2 class="bk-title">${L("투숙자 정보", "Who's staying?")}</h2>
-        <p class="bk-note">${L("예약자와 투숙자는 동일하게 처리됩니다. 여권 표기와 동일하게 영문으로 입력해 주세요.", "The booker is the guest. Please enter your name in English as shown on your passport.")}</p>
+        <p class="bk-note">${L("투숙자 이름은 체크인 때 제시하는 유효한 신분증과 같아야 합니다.", "Guest names must match the valid ID which will be used at check-in.")}</p>
         ${autoNote}
-        <label class="bk-label">${L("국적", "Nationality")}</label>
-        <select id="bk_nat" class="bk-input">${natOpts}</select>
+        <label class="bk-label">${L("국적", "Nationality")}${REQ}</label>
+        <select id="bk_nat" class="bk-input bk-select">${natOpts}</select>
         <div class="bk-row3">
-          <div><label class="bk-label">${L("영문 이름 (First)", "First name")}</label><input id="bk_first" class="bk-input" value="${escapeHtml(g.firstName)}" placeholder="GILDONG"></div>
-          <div><label class="bk-label">${L("미들네임 (선택)", "Middle name")}</label><input id="bk_middle" class="bk-input" value="${escapeHtml(g.middleName || "")}" placeholder="—"></div>
-          <div><label class="bk-label">${L("영문 성 (Last)", "Last name")}</label><input id="bk_last" class="bk-input" value="${escapeHtml(g.lastName)}" placeholder="HONG"></div>
+          <div><label class="bk-label">${L("영문 이름 (First)", "First name")}${REQ}</label><input id="bk_first" class="bk-input" value="${escapeHtml(g.firstName)}" placeholder="GILDONG"></div>
+          <div><label class="bk-label">${L("미들네임", "Middle name")}</label><input id="bk_middle" class="bk-input" value="${escapeHtml(g.middleName || "")}"></div>
+          <div><label class="bk-label">${L("영문 성 (Last)", "Last name")}${REQ}</label><input id="bk_last" class="bk-input" value="${escapeHtml(g.lastName)}" placeholder="HONG"></div>
         </div>
-        <label class="bk-label">${L("이메일", "Email")}</label>
+        <label class="bk-label">${L("이메일", "Email")}${REQ}</label>
         <input id="bk_email" class="bk-input" type="email" value="${escapeHtml(g.email)}" placeholder="you@example.com">
-        <label class="bk-label">${L("휴대폰 번호 (선택)", "Mobile (optional)")}</label>
-        <div class="bk-phone"><select id="bk_cc" class="bk-input bk-cc">${ccOpts}</select><input id="bk_phone" class="bk-input" inputmode="tel" value="${escapeHtml(g.phone)}" placeholder="10-0000-0000"></div>
-        <label class="bk-agree"><input type="checkbox" id="bk_agree" ${b.agree ? "checked" : ""}> ${L("예약 조건 및 취소·환불 정책에 동의합니다.", "I agree to the booking terms and cancellation policy.")}</label>
+        <p class="bk-help">${L("예약 확인 메일이 이 주소로 발송됩니다.", "Booking confirmation will be sent to this email.")}</p>
+        <label class="bk-label">${L("휴대폰 번호", "Phone number")}${REQ}</label>
+        <div class="bk-phone"><select id="bk_cc" class="bk-input bk-select bk-cc">${ccOpts}</select><input id="bk_phone" class="bk-input" inputmode="tel" value="${escapeHtml(g.phone)}" placeholder="10-0000-0000"></div>
+        <label class="bk-agree"><input type="checkbox" id="bk_agree1" ${b.agree1 ? "checked" : ""}> <span>${L("여권은 현장(프런트 데스크 또는 매표소)에서 확인할 수 있습니다. 이 상품은 대한민국 여권 소지자는 이용할 수 없습니다. 예약 후 대한민국 국적으로 확인되면 환불되지 않습니다.", "Passports may be checked on-site (at the front desk or ticket office). This offer is not valid for South Korean passport holders. If a customer is confirmed to be a South Korean national after booking, no refund will be provided.")}</span></label>
+        <label class="bk-agree"><input type="checkbox" id="bk_agree2" ${b.agree2 ? "checked" : ""}> <span>${L(`입력한 정보가 정확함을 확인합니다. ${bkTermLink("tos", "이용약관")} 및 ${bkTermLink("privacy", "개인정보처리방침")}을 읽고 동의합니다. ${bkTermLink("refund", "취소 및 환불 규정")}을 확인했습니다.`, `I confirm that the information I provided is accurate. I have read and agree to the ${bkTermLink("tos", "Terms of Service")} and ${bkTermLink("privacy", "Privacy Policy")}. I acknowledge the ${bkTermLink("refund", "Cancellation &amp; Refund Policy")}.`)}</span></label>
         <p class="bk-err" id="bk_err" style="display:none"></p>
-        <button id="bk_next" class="btn-cta bk-btn">${L("결제하기", "Continue to payment")}</button>
+        <button id="bk_next" class="d-btn-primary btn-m bk-btn">${L("결제하기", "Continue to payment")}</button>
       </div>
       <aside class="bk-side">${bookingSummaryHtml(ctx, b, L)}</aside>
     </div>
+    ${bkMobileBarHtml(ctx, L("결제하기", "Continue"), L)}
   </div>`;
+  app.querySelector("[data-mbar-go]")?.addEventListener("click", () => app.querySelector("#bk_next").click());
+  bkWireTerms(app);
+  bkWireNrBand(app);
+  const v = (id) => ((app.querySelector("#" + id) || {}).value || "").trim();
+  bkWireReady(app, "#bk_next", () => !!(v("bk_first") && v("bk_last") && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("bk_email")) && v("bk_phone").replace(/\D/g, "").length >= 4
+    && app.querySelector("#bk_agree1").checked && app.querySelector("#bk_agree2").checked && (!ctx.pkg || bookingContext(b).pkg.qty)));
+
+  // [티켓 변경] — 지금까지 입력한 투숙자 정보를 남기고 팝업을 연다
+  app.querySelector("#bk_pkg_change")?.addEventListener("click", () => {
+    b.guest = Object.assign({}, b.guest || {}, {
+      nationality: app.querySelector("#bk_nat").value, firstName: app.querySelector("#bk_first").value, middleName: app.querySelector("#bk_middle").value,
+      lastName: app.querySelector("#bk_last").value, email: app.querySelector("#bk_email").value, phoneCc: app.querySelector("#bk_cc").value, phone: app.querySelector("#bk_phone").value,
+    });
+    b.agree1 = app.querySelector("#bk_agree1").checked; b.agree2 = app.querySelector("#bk_agree2").checked;
+    openRoomDetail(b.productId, { pkgQty: b.pkgQty, fromBooking: true });
+  });
 
   app.querySelector("#bk_next").addEventListener("click", () => {
+    if (ctx.pkg) {
+      const errP = app.querySelector("#bk_err");
+      if (!bookingContext(b).pkg.qty) { errP.textContent = L("티켓을 1장 이상 골라 주세요.", "Choose at least 1 ticket."); errP.style.display = "block"; window.scrollTo(0, 0); return; }
+    }
     const guest = {
       nationality: app.querySelector("#bk_nat").value,
       firstName: (app.querySelector("#bk_first").value || "").trim(),
@@ -2603,14 +3804,17 @@ function renderBooking(app) {
       phoneCc: app.querySelector("#bk_cc").value,
       phone: (app.querySelector("#bk_phone").value || "").trim(),
     };
-    b.agree = app.querySelector("#bk_agree").checked;
-    const errEl = app.querySelector("#bk_err");
+    b.agree1 = app.querySelector("#bk_agree1").checked; b.agree2 = app.querySelector("#bk_agree2").checked;
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guest.email);
-    let msg = "";
-    if (!guest.firstName || !guest.lastName) msg = L("영문 이름과 성을 입력하세요.", "Enter first and last name.");
-    else if (!emailOk) msg = L("올바른 이메일을 입력하세요.", "Enter a valid email.");
-    else if (!b.agree) msg = L("예약 조건에 동의해 주세요.", "Please agree to the terms.");
-    if (msg) { errEl.textContent = msg; errEl.style.display = "block"; return; }
+    // 문제 칸 전부 빨간 테두리 (PO 11-30) — [칸 id, 한 칸만 틀렸을 때 문구]
+    const bad = [];
+    if (!guest.firstName) bad.push(["bk_first", L("영문 이름을 입력하세요.", "Enter your first name.")]);
+    if (!guest.lastName) bad.push(["bk_last", L("영문 성을 입력하세요.", "Enter your last name.")]);
+    if (!emailOk) bad.push(["bk_email", guest.email ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : L("이메일을 입력하세요.", "Enter your email.")]);
+    if (guest.phone.replace(/\D/g, "").length < 4) bad.push(["bk_phone", L("휴대폰 번호를 입력하세요.", "Enter your phone number.")]);
+    if (!b.agree1) bad.push(["bk_agree1", L("두 항목 모두 동의해 주세요.", "Please check both boxes to continue.")]);
+    if (!b.agree2) bad.push(["bk_agree2", L("두 항목 모두 동의해 주세요.", "Please check both boxes to continue.")]);
+    if (bkShowInvalid(app, bad, "#bk_err", L)) return;
     b.guest = guest;
     b.holdUntil = Date.now() + RESV_HOLD_MINUTES * 60 * 1000;
     location.hash = "#/payment";
@@ -2624,41 +3828,49 @@ function renderPayment(app) {
   const b = uiState.booking;
   const ctx = b && b.guest && bookingContext(b);
   if (!ctx) { location.hash = "#/"; return; }
+  if (ctx.pkg && !ctx.pkg.qty) { location.hash = "#/booking"; return; } // 패키지: 티켓 1장 이상
   if (!b.holdUntil) b.holdUntil = Date.now() + RESV_HOLD_MINUTES * 60 * 1000;
   window.scrollTo(0, 0);
 
   app.innerHTML = `<div class="bk-wrap">
-    <div class="bk-steps"><span class="done">1 ${L("투숙자 정보", "Guest")}</span><span class="on">2 ${L("결제", "Payment")}</span><span>3 ${L("완료", "Done")}</span></div>
+    ${bkStepsHtml(2, L)}
     <div class="bk-hold" id="bk_hold"></div>
     <div class="bk-grid">
       <div class="bk-main">
         <h2 class="bk-title">${L("결제", "Payment")}</h2>
         <div class="bk-note">${L("프로토타입입니다. 실제로 결제되지 않습니다 (PG 목업).", "Prototype only — no real charge (PG mock).")}</div>
-        <label class="bk-label">${L("카드 번호", "Card number")}</label>
+        <label class="bk-label">${L("카드 번호", "Card number")}${REQ}</label>
         <input id="pay_card" class="bk-input" inputmode="numeric" placeholder="0000 0000 0000 0000" maxlength="19">
         <div class="bk-row2">
-          <div><label class="bk-label">${L("유효기간", "Expiry")}</label><input id="pay_exp" class="bk-input" placeholder="MM/YY" maxlength="5"></div>
-          <div><label class="bk-label">CVC</label><input id="pay_cvc" class="bk-input" inputmode="numeric" placeholder="000" maxlength="4"></div>
+          <div><label class="bk-label">${L("유효기간", "Expiry")}${REQ}</label><input id="pay_exp" class="bk-input" placeholder="MM/YY" maxlength="5"></div>
+          <div><label class="bk-label">CVC${REQ}</label><input id="pay_cvc" class="bk-input" inputmode="numeric" placeholder="000" maxlength="4"></div>
         </div>
-        <label class="bk-label">${L("카드 소유자명", "Cardholder name")}</label>
+        <label class="bk-label">${L("카드 소유자명", "Cardholder name")}${REQ}</label>
         <input id="pay_name" class="bk-input" placeholder="GILDONG HONG" value="${escapeHtml(guestFullName(b.guest))}">
+        <label class="bk-agree"><input type="checkbox" id="pay_agree"> <span>${L(`아래 표시된 총액의 결제를 승인하며, 이 예약에 ${bkTermLink("txn", "거래 안내")}가 적용됨을 이해합니다.`, `I authorize payment of the total amount shown below and understand my booking is subject to the ${bkTermLink("txn", "transaction notice")}.`)}</span></label>
         <p class="bk-err" id="pay_err" style="display:none"></p>
-        <button id="pay_do" class="btn-cta bk-btn">${L("결제하기", "Pay")} ${formatWon(ctx.ev.totalPrice)}</button>
-        <div class="bk-links"><a href="javascript:void(0)" id="pay_back">${L("← 투숙자 정보로", "← Back to guest info")}</a></div>
+        <button id="pay_do" class="d-btn-primary btn-m bk-btn">${L("결제하기", "Pay")} ${formatWon(ctx.total)}</button>
+        <div class="bk-links"><a href="javascript:void(0)" id="pay_back">${BK_IC.back} ${L("투숙자 정보로", "Back to guest info")}</a></div>
       </div>
       <aside class="bk-side">${bookingSummaryHtml(ctx, b, L)}</aside>
     </div>
+    ${bkMobileBarHtml(ctx, L("결제하기", "Pay"), L)}
   </div>`;
+  app.querySelector("[data-mbar-go]")?.addEventListener("click", () => app.querySelector("#pay_do").click());
+  bkWireTerms(app);
+  bkWireNrBand(app);
+  const pv = (id) => ((app.querySelector("#" + id) || {}).value || "").trim();
+  bkWireReady(app, "#pay_do", () => pv("pay_card").replace(/\s/g, "").length >= 15 && /^\d{2}\/\d{2}$/.test(pv("pay_exp")) && pv("pay_cvc").length >= 3 && !!pv("pay_name") && app.querySelector("#pay_agree").checked);
 
   const holdEl = app.querySelector("#bk_hold");
   const tick = () => {
     const remain = Math.max(0, (b.holdUntil || 0) - Date.now());
     const mm = String(Math.floor(remain / 60000)).padStart(2, "0");
     const ss = String(Math.floor((remain % 60000) / 1000)).padStart(2, "0");
-    if (holdEl) holdEl.innerHTML = `⏳ ${L("재고 확보 시간", "Hold time")} <strong>${mm}:${ss}</strong> — ${L("시간 내 결제를 완료해 주세요.", "Please complete payment within the time.")}`;
+    if (holdEl) holdEl.innerHTML = `${BK_IC.clock}<span>${L("객실을 잡아 두었습니다. 남은 시간", "Your room is held for")} <strong>${mm}:${ss}</strong> · ${L("시간 안에 결제를 마쳐 주세요.", "Please complete payment within the time.")}</span>`;
     if (remain <= 0) {
       if (window.__holdTimer) { clearInterval(window.__holdTimer); window.__holdTimer = null; }
-      alert(L("홀딩 시간이 만료되어 예약이 해제되었습니다. 다시 시도해 주세요.", "Hold time expired. The reservation was released. Please try again."));
+      uiAlert(L("홀딩 시간이 만료되어 예약이 해제되었습니다. 다시 시도해 주세요.", "Hold time expired. The reservation was released. Please try again."));
       uiState.booking = null;
       location.hash = "#/search";
     }
@@ -2679,12 +3891,13 @@ function renderPayment(app) {
     const card = (app.querySelector("#pay_card").value || "").replace(/\s/g, "");
     const exp = app.querySelector("#pay_exp").value || "";
     const cvc = app.querySelector("#pay_cvc").value || "";
-    const errEl = app.querySelector("#pay_err");
-    let msg = "";
-    if (card.length < 15) msg = L("카드 번호를 입력하세요.", "Enter a valid card number.");
-    else if (!/^\d{2}\/\d{2}$/.test(exp)) msg = L("유효기간(MM/YY)을 입력하세요.", "Enter expiry (MM/YY).");
-    else if (cvc.length < 3) msg = L("CVC를 입력하세요.", "Enter CVC.");
-    if (msg) { errEl.textContent = msg; errEl.style.display = "block"; return; }
+    const bad = [];
+    if (card.length < 15) bad.push(["pay_card", L("카드 번호를 입력하세요.", "Enter a valid card number.")]);
+    if (!/^\d{2}\/\d{2}$/.test(exp)) bad.push(["pay_exp", L("유효기간(MM/YY)을 입력하세요.", "Enter expiry (MM/YY).")]);
+    if (cvc.length < 3) bad.push(["pay_cvc", L("CVC를 입력하세요.", "Enter CVC.")]);
+    if (!(app.querySelector("#pay_name").value || "").trim()) bad.push(["pay_name", L("카드 소유자명을 입력하세요.", "Enter cardholder name.")]);
+    if (!app.querySelector("#pay_agree").checked) bad.push(["pay_agree", L("결제 승인에 동의해 주세요.", "Please authorize the payment to continue.")]);
+    if (bkShowInvalid(app, bad, "#pay_err", L)) return;
     if (window.__holdTimer) { clearInterval(window.__holdTimer); window.__holdTimer = null; }
     b.result = createReservation(b, ctx);
     location.hash = "#/booking-done";
@@ -2705,7 +3918,9 @@ function createReservation(b, ctx) {
     member_email: (currentUser() || {}).email || "",
     domain: "acc",
     place_name: ctx.place ? (ctx.place.place_name || "") : "",
+    place_name_en: ctx.place ? (ctx.place.place_name_en || "") : "", place_name_zh: ctx.place ? (ctx.place.place_name_zh || "") : "",
     room_name: ctx.room ? (ctx.room.room_name || ctx.room.room_code || "") : "",
+    room_name_en: ctx.room ? (ctx.room.room_name_en || "") : "", room_name_zh: ctx.room ? (ctx.room.room_name_zh || "") : "",
     room_image: (roomImages(ctx.room)[0] || {}).data_url || "",
     product_id: ctx.product.id,
     product_name: ctx.product.name_en || ctx.product.name || "",
@@ -2720,9 +3935,46 @@ function createReservation(b, ctx) {
     status: pmsLinked ? "CONFIRMED" : "PENDING",   // PMS 연동=확정 / 수기=대기
     created_at: new Date().toISOString(),
   };
+  if (ctx.pkg) Object.assign(rec, pkgIssueOnBookingF(rec, ctx));
   list.push(rec);
   localStorage.setItem(STORAGE_RESV, JSON.stringify(list));
   return rec;
+}
+
+/** 패키지 예약 — 처리 순서(하이원 06-17 답변 Q2): ① 객실 예약(API 6) → 하이원 예약번호 ② 쿠폰 발급(하이원 12자리 체계) ③ 하이원에 쿠폰 등록(API 14 C) → 등록 확인(API 15)
+ *  프로토타입은 실제 API를 부르지 않고 처리 이력만 남긴다. order_no·pkg_resv_code = 숙소 예약번호 */
+function pkgIssueOnBookingF(rec, ctx) {
+  const coupons = loadTicketCoupons();
+  const now = rec.created_at;
+  const rsvId = String(6000000 + Math.floor(Math.random() * 999999));
+  const issued = [];
+  ctx.pkg.lines.forEach((l) => {
+    for (let i = 0; i < l.qty; i++) {
+      const serial = coupons.filter((c) => c.coupon_id === l.it.coupon_id && c.level === l.it.level).length + issued.filter((x) => x.coupon_id === l.it.coupon_id && x.level === l.it.level).length + 1;
+      issued.push({ id: "id_" + Math.random().toString(36).slice(2, 10), coupon_no: genCouponNo(l.it.coupon_id, l.it.level, serial),
+        order_no: rec.code, pkg_resv_code: rec.code, source: "PACKAGE",
+        product_id: l.tp.id, product_name: l.tp.name_en, coupon_id: l.it.coupon_id, level: l.it.level, level_name: l.spec.level_name, coupon_name: l.spec.coupon_name,
+        deposit: l.deposit, sell: l.sell, status: "SOLD", use_start_date: l.spec.use_start_date, use_end_date: l.spec.use_end_date, created_at: now });
+    }
+  });
+  coupons.push(...issued);
+  saveTicketCoupons(coupons);
+  const n = issued.length;
+  return {
+    product_type: "PACKAGE",
+    pms_rsv_id: rsvId,
+    amount_deposit: ctx.deposit + ctx.pkg.deposit,
+    amount_sell: ctx.total,
+    pkg_room_sell: ctx.ev.totalPrice,
+    pkg_ticket_sell: ctx.pkg.sell,
+    pkg_items: ctx.pkg.lines.map((l) => ({ ticket_product_id: l.tp.id, product_name: l.tp.name_en, coupon_id: l.it.coupon_id, level: l.it.level, level_name: l.spec.level_name, qty: l.qty, unit_sell: l.sell, unit_deposit: l.deposit })),
+    pkg_api_log: [
+      { dt: now, api: "API 6 객실 예약", detail: `룸온리 상품 코드로 예약 · PKG_YN=N [가정 — 하이원 확인 필요] → 하이원 예약번호 ${rsvId}`, ok: true },
+      { dt: now, api: "쿠폰 발급", detail: `우리 시스템 · 하이원 12자리 체계 ${n}장`, ok: true },
+      { dt: now, api: "API 14 쿠폰 등록(C)", detail: `RSV_ID ${rsvId}에 쿠폰 ${n}장 등록`, ok: true },
+      { dt: now, api: "API 15 등록 조회", detail: `${n}장 모두 '발행'(CP012201) 확인 — API 14 응답에 쿠폰별 결과가 없어 조회로 확인`, ok: true },
+    ],
+  };
 }
 
 /** 3. 예약완료 (확정/대기 상태 + 예약번호) */
@@ -2733,32 +3985,38 @@ function renderBookingDone(app) {
   if (!rec) { location.hash = "#/"; return; }
   window.scrollTo(0, 0);
   const confirmed = rec.status === "CONFIRMED";
-  const badge = confirmed
-    ? `<span class="bk-badge ok">${L("예약 확정", "Confirmed")}</span>`
-    : `<span class="bk-badge wait">${L("예약 대기", "Pending")}</span>`;
   const stateNote = confirmed
-    ? L("예약이 확정되었습니다.", "Your reservation is confirmed.")
+    ? L("예약이 확정되었습니다. 확인 메일을 보내 드렸습니다.", "Your reservation is confirmed. A confirmation email has been sent.")
     : L("수기 상품은 호텔 확인 후 확정됩니다. 확정 시 이메일로 안내드립니다.", "This is a manually managed product. It will be confirmed after the hotel checks availability. You'll be notified by email.");
   const guestName = escapeHtml(guestFullName(rec.guest));
+  // 숙소·객실명 — 화면 언어로 (예전 기록은 상품에서 다시 찾음)
+  const prod = loadJson(STORAGE_PRODUCTS, []).find((x) => x.id === rec.product_id);
+  const room = prod && loadJson(STORAGE_ROOMS, []).find((x) => x.id === prod.room_id);
+  const place = room && loadJson(STORAGE_PLACES, []).find((x) => x.id === room.place_id);
+  const plName = (place && localizeField(place, "place_name")) || (uiState.lang === "en" && rec.place_name_en) || rec.place_name;
+  const rmName = (room && localizeField(room, "room_name")) || (uiState.lang === "en" && rec.room_name_en) || rec.room_name;
+  const prodName = (prod && ((uiState.lang === "zh" && prod.name_zh) || (uiState.lang === "ko" && prod.name_ko) || prod.name_en)) || rec.product_name;
+  const row = (k, v) => `<div><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`;
   app.innerHTML = `<div class="bk-wrap bk-done">
-    <div class="bk-steps"><span class="done">1</span><span class="done">2</span><span class="on">3 ${L("완료", "Done")}</span></div>
+    ${bkStepsHtml(3, L)}
     <div class="bk-done-card ${confirmed ? "ok" : "wait"}">
-      <div class="bk-done-emoji">${confirmed ? "✅" : "🕓"}</div>
-      <h2>${L("예약이 접수되었습니다", "Reservation received")}</h2>
-      <div class="bk-done-badge">${badge}</div>
-      <div class="bk-done-code">${L("예약번호", "Reservation No.")} <strong>${escapeHtml(rec.code)}</strong></div>
-      <div class="bk-done-note">${stateNote}</div>
+      <div class="bk-done-ic">${confirmed ? BK_IC.check : BK_IC.wait}</div>
+      <h2>${confirmed ? L("예약이 확정되었습니다", "Your booking is confirmed") : L("예약이 접수되었습니다", "Reservation received")}</h2>
+      <span class="bk-badge ${confirmed ? "ok" : "wait"}">${confirmed ? L("예약 확정", "Confirmed") : L("예약 대기", "Pending")}</span>
+      <div class="bk-done-code"><span>${L("예약번호", "Reservation No.")}</span><strong>${escapeHtml(rec.code)}</strong></div>
+      <p class="bk-done-note">${stateNote}</p>
     </div>
-    <table class="bk-sum-tbl bk-done-tbl">
-      <tr><th>${L("숙소", "Accommodation")}</th><td>${escapeHtml(rec.place_name)}</td></tr>
-      <tr><th>${L("객실·상품", "Room · Product")}</th><td>${escapeHtml(rec.room_name)} · ${escapeHtml(rec.product_name)}</td></tr>
-      <tr><th>${L("일정", "Dates")}</th><td>${escapeHtml(rec.checkin)} → ${escapeHtml(rec.checkout)} (${rec.nights}${L("박", "N")})</td></tr>
-      <tr><th>${L("투숙자", "Guest")}</th><td>${guestName} · ${escapeHtml(rec.guest.email)}</td></tr>
-      <tr><th>${L("결제 금액", "Paid")}</th><td><strong>${formatWon(rec.amount_sell)}</strong> · <span style="font-family:monospace;font-size:11px">${escapeHtml(rec.txn_id)}</span></td></tr>
-    </table>
+    <dl class="bk-sum-dl bk-done-dl">
+      ${row(L("숙소", "Stay"), escapeHtml(plName))}
+      ${row(L("객실 · 상품", "Room · Product"), `${escapeHtml(rmName)}<br><span class="sub">${escapeHtml(prodName)}</span>`)}
+      ${row(L("일정", "Dates"), `${escapeHtml(fmtYMDw(rec.checkin))} – ${escapeHtml(fmtYMDw(rec.checkout))}<br><span class="sub">${escapeHtml(dNightsTxt(rec.nights, L))}</span>`)}
+      ${rec.product_type === "PACKAGE" ? row(L("티켓", "Tickets"), `${(rec.pkg_items || []).map((x) => `<span class="bk-tk">${BK_IC.ticket()} ${escapeHtml([x.product_name, ticketLevelLabel(x.level, x.level_name, L)].filter(Boolean).join(" · "))} × ${x.qty}</span>`).join("<br>")}<br><span class="sub">${L("쿠폰(바코드)은 나의 예약 상세에서 볼 수 있습니다.", "Your coupons (barcodes) are in My Bookings.")}</span>`) : ""}
+      ${row(L("투숙자", "Guest"), `${guestName}<br><span class="sub">${escapeHtml(rec.guest.email)}</span>`)}
+      ${row(L("결제 금액", "Paid"), `<strong>${formatWon(rec.amount_sell)}</strong><br><span class="sub mono">${escapeHtml(rec.txn_id)}</span>`)}
+    </dl>
     <div class="bk-done-actions">
-      <a href="#/" class="btn-cta" style="text-decoration:none">${L("홈으로", "Home")}</a>
-      <a href="javascript:void(0)" id="bk_my" class="btn-outline">${L("예약확인", "View booking")}</a>
+      <a href="javascript:void(0)" id="bk_my" class="d-btn-primary btn-m">${L("예약 확인", "View booking")}</a>
+      <a href="#/" class="d-btn-outline btn-m">${L("홈으로", "Home")}</a>
     </div>
   </div>`;
   app.querySelector("#bk_my").addEventListener("click", () => {
@@ -2787,8 +4045,7 @@ function daysBetweenYmd(fromYmd, toYmd) {
 function checkinDdayLabel(checkin, L) {
   const dd = daysBetweenYmd(todayKstYmd(), checkin);
   if (dd == null || dd < 0) return "";
-  if (dd === 0) return L("체크인 D-DAY", "Check-in D-DAY");
-  return L(`체크인 D-${dd}`, `Check-in D-${dd}`);
+  return dd === 0 ? "D-DAY" : `D-${dd}`;
 }
 function paxSummary(pax, L) {
   const rooms = (pax && pax.rooms) || [];
@@ -2816,7 +4073,7 @@ function ticketResvImage(o) {
 /** 회원 예약(숙소+티켓) 통합 아이템 목록 */
 function myBookingItems(email) {
   const today = todayKstYmd();
-  const resv = loadJson(STORAGE_RESV, []).filter((r) => r.demo || (r.member_email || "") === email);
+  const resv = loadJson(STORAGE_RESV, []).filter((r) => r.demo || r.demo_pkg || (r.member_email || "") === email); // demo_pkg = 패키지 예약 더미 (11-26)
   const orders = loadTicketOrders().filter((o) => o.demo || ((o.buyer && o.buyer.email) || "") === email);
   const coupons = loadTicketCoupons();
   const items = [];
@@ -2825,7 +4082,10 @@ function myBookingItems(email) {
     const rooms = (r.pax && r.pax.rooms) || [];
     const a = rooms.reduce((s, x) => s + (x.adults || 0), 0);
     const c = rooms.reduce((s, x) => s + (x.children || 0), 0);
-    items.push({ kind: "acc", id: r.code, tab, status: r.status,
+    // 패키지도 탭은 숙소 기준(취소→Cancelled · 체크아웃 지나면 Past) — 쿠폰 잔여와 무관 (PO 11-25)
+    const isPkg = r.product_type === "PACKAGE";
+    items.push({ kind: "acc", id: r.code, tab, status: r.status, pkg: isPkg,
+      pkgQty: isPkg ? pkgCouponsF(r.code).length : 0,
       title: r.place_name || "-", sub: `${r.room_name || ""} · ${r.product_name || ""}`,
       dateLabel: `${r.checkin} → ${r.checkout}`, amount: r.amount_sell, created: r.created_at || "",
       img: accResvImage(r), adults: a, children: c, roomCount: rooms.length, checkin: r.checkin });
@@ -2845,6 +4105,14 @@ function myBookingItems(email) {
       amount: o.total, created: o.created_at || "",
       img: ticketResvImage(o), qty: ocs.length, checkin: "" });
   });
+  // 투어 예약(2026-09-30) — 회원 본인 예약만(데모 예약 제외). 탭: 취소·이관 = 취소 / 이용일 ≥ 오늘 = 예정 / 그 외 = 지난
+  tourMyOrdersF(email).forEach((o) => {
+    const c = tourOrderCtxF(o); const tab = ["CANCELLED", "TRANSFERRED"].includes(o.status) ? "cancelled" : (o.date >= today ? "current" : "past");
+    const li = c.p && c.op ? tourVisibleOptionsF(c.p).indexOf(c.op) : -1;
+    items.push({ kind: "tour", id: o.id, tab, status: o.status, typeBadge: tourTypeBadgeF(c.p), letter: li >= 0 ? String.fromCharCode(65 + li) : "", title: c.p ? tourTx(c.p, "name") : "Tour", sub: c.op ? tourTx(c.op, "name") : "",
+      amount: o.total, created: o.created_at || "", img: (c.p && tourThumbF(c.p)) || "", qty: tourHeadsF(o), checkin: o.date, dateLabel: o.date,
+      pickLabel: tourPickupLabelF(o, c.pick), qtyLabel: (o.qty || []).filter((q) => q.count > 0).map((q) => `${c.qn(q.qty_type)} ${q.count}`).join(" · ") });
+  });
   items.sort((a, b) => (b.created || "").localeCompare(a.created || ""));
   return items;
 }
@@ -2856,6 +4124,7 @@ function renderMyPage(app, parts) {
   if (parts[1] === "profile") { renderMyProfile(app); return; }
   if (parts[1] === "acc")    { renderMyAccDetail(app, decodeURIComponent(parts[2] || "")); return; }
   if (parts[1] === "ticket") { renderMyTicketDetail(app, decodeURIComponent(parts[2] || "")); return; }
+  if (parts[1] === "tour") { if (parts[3] === "edit") { location.replace("#/mypage/tour/" + parts[2]); return; } renderMyTourDetail(app, decodeURIComponent(parts[2] || "")); return; } // 수정 = 팝업(v0.8.61)
 
   const email = (currentUser() || {}).email || "";
   const f = uiState.myFilter || (uiState.myFilter = { domain: "all", tab: "current" });
@@ -2868,6 +4137,7 @@ function renderMyPage(app, parts) {
   const domBtn = (v, label) => `<button type="button" class="my-dom ${f.domain === v ? "on" : ""}" data-dom="${v}">${label}</button>`;
   const tabBtn = (v, label) => `<button type="button" class="my-tab ${f.tab === v ? "on" : ""}" data-tab="${v}">${label} (${counts[v]})</button>`;
   const badge = (it) => {
+    if (it.kind === "tour") { const s = TOUR_ST_MY[it.status] || TOUR_ST_MY.CONFIRMED; return `<span class="my-badge ${s[3]}">${escapeHtml(tl3(s))}</span>`; }
     if (it.kind === "acc") {
       if (it.status === "CANCELLED") return `<span class="my-badge cx">${L("취소완료", "Cancelled")}</span>`;
       if (it.status === "PENDING") return `<span class="my-badge wait">${L("대기", "Pending")}</span>`;
@@ -2878,25 +4148,27 @@ function renderMyPage(app, parts) {
     return `<span class="my-badge ok">${L("결제완료", "Paid")}</span>`;
   };
   const cards = tabItems.length ? tabItems.map((it) => {
-    const dday = (it.kind === "acc" && f.tab === "current") ? checkinDdayLabel(it.checkin, L) : "";
-    const paxLine = it.kind === "acc"
+    const dday = ((it.kind === "acc" || it.kind === "tour") && f.tab === "current") ? checkinDdayLabel(it.checkin, L) : "";
+    const paxLine = it.kind === "tour" ? `🚌 ${escapeHtml(it.pickLabel || "-")}</div><div class="my-card-meta">📅 ${escapeHtml(it.dateLabel)}</div><div class="my-card-meta">👥 ${escapeHtml(it.qtyLabel || "-")}`
+      : it.kind === "acc"
       ? `👥 ${L("성인", "Adults")} ${it.adults}${it.children ? ` · ${L("아동", "Children")} ${it.children}` : ""} · ${it.roomCount} ${L("객실", "room")}`
       : `🎫 ${L("총", "Total")} ${it.qty}${L("매", " tickets")}`;
     const thumb = it.img
       ? `<div class="my-card-thumb"><img src="${escapeHtml(it.img)}" alt="" />${dday ? `<span class="my-dday">${dday}</span>` : ""}</div>`
       : `<div class="my-card-thumb my-no-img">No Image${dday ? `<span class="my-dday">${dday}</span>` : ""}</div>`;
-    const noLabel = it.kind === "acc" ? L("예약번호", "Booking no.") : L("주문번호", "Order no.");
+    const noLabel = it.kind === "ticket" ? L("주문번호", "Order no.") : L("예약번호", "Booking no.");
     return `
     <a class="my-card" href="#/mypage/${it.kind}/${encodeURIComponent(it.id)}">
-      <div class="my-card-head"><span class="my-kind ${it.kind}">${it.kind === "acc" ? L("숙소", "Stay") : L("티켓", "Ticket")}</span>${badge(it)}<span class="my-card-more">${L("상세", "Details")} ›</span></div>
+      <div class="my-card-head"><span class="my-kind ${it.kind}">${it.pkg ? L("패키지", "Package") : it.kind === "acc" ? L("숙소", "Stay") : it.kind === "tour" ? L("투어", "Tour") : L("티켓", "Ticket")}</span>${it.typeBadge || ""}${badge(it)}${it.pkg ? (() => { const u = pkgUseStateF(it.id, L); return `<span class="my-badge pkg-use-${u.key}">${escapeHtml(u.label)}</span>`; })() : ""}<span class="my-card-more">${L("상세", "Details")} ›</span></div>
       <div class="my-card-order">${noLabel} <b>${escapeHtml(it.id)}</b> · ${escapeHtml(fmtDateTime(it.created))}</div>
       <div class="my-card-body">
         ${thumb}
         <div class="my-card-info">
           <div class="my-card-title">${escapeHtml(it.title)}</div>
-          ${it.sub ? `<div class="my-card-sub">${escapeHtml(it.sub)}</div>` : ""}
+          ${it.sub ? `<div class="my-card-sub${it.kind === "tour" ? " tr-optname" : ""}">${it.letter ? `<b class="tr-pc-l">${escapeHtml(it.letter)}</b> ` : ""}${escapeHtml(it.sub)}</div>` : ""}
           <div class="my-card-meta">${paxLine}</div>
           ${it.kind === "acc" ? `<div class="my-card-meta">📅 ${escapeHtml(it.dateLabel)}</div>` : ""}
+          ${it.pkg ? `<div class="my-card-meta">🎫 ${L("티켓", "Tickets")} ${it.pkgQty}${L("장", "")}</div>` : ""}
         </div>
       </div>
     </a>`;
@@ -2904,8 +4176,8 @@ function renderMyPage(app, parts) {
 
   app.innerHTML = `<div class="my-wrap">
     <h2 class="my-title">${L("나의 예약", "My Bookings")}</h2>
-    <div class="my-doms">${domBtn("all", L("전체", "All"))}${domBtn("acc", L("숙소", "Stay"))}${domBtn("ticket", L("티켓", "Ticket"))}</div>
-    <div class="my-tabs">${tabBtn("current", L("예정", "Current"))}${tabBtn("past", L("지난", "Past"))}${tabBtn("cancelled", L("취소", "Cancelled"))}</div>
+    <div class="my-doms">${domBtn("all", L("전체", "All"))}${domBtn("acc", L("숙소", "Stays"))}${domBtn("ticket", L("티켓", "Tickets"))}${domBtn("tour", L("투어", "Tours"))}</div>
+    <div class="my-tabs">${tabBtn("current", L("예정", "Upcoming"))}${tabBtn("past", L("지난", "Past"))}${tabBtn("cancelled", L("취소", "Cancelled"))}</div>
     <div class="my-list">${cards}</div>
   </div>`;
 
@@ -2950,10 +4222,14 @@ function renderMyAccDetail(app, code) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   const email = (currentUser() || {}).email || "";
   const list = loadJson(STORAGE_RESV, []);
-  const r = list.find((x) => x.code === code && (x.demo || (x.member_email || "") === email));
+  const r = list.find((x) => x.code === code && (x.demo || x.demo_pkg || (x.member_email || "") === email));
   if (!r) { location.hash = "#/mypage"; return; }
   const cancelled = r.status === "CANCELLED";
-  const canCancel = !cancelled && r.checkout >= todayKstYmd();
+  // 패키지: 티켓을 1장이라도 쓰면 취소 불가 (무료·환불불가 기간 모두) — PO 11-25
+  const isPkg = r.product_type === "PACKAGE";
+  const pkgCps = isPkg ? pkgCouponsF(r.code) : [];
+  const pkgUsed = pkgCps.some((c) => c.status === "USED");
+  const canCancel = !cancelled && todayKstYmd() < r.checkin && !pkgUsed; // 체크인 당일 00:00부터 고객 취소 불가(관리자 취소는 가능) — PO 11-26 · 사업부-정책서 8절
   const refund = computeAccRefund(r);
   const g = r.guest || {};
   const statusBadge = cancelled ? `<span class="my-badge cx">${L("취소완료", "Cancelled")}</span>`
@@ -2975,10 +4251,37 @@ function renderMyAccDetail(app, code) {
         <div class="my-det-room">${escapeHtml(r.room_name || "")} · ${escapeHtml(r.product_name || "")}</div>
         <div class="my-det-line">📅 ${escapeHtml(r.checkin)} → ${escapeHtml(r.checkout)} (${r.nights}${L("박", "N")})</div>
         <div class="my-det-line">👥 ${escapeHtml(paxSummary(r.pax, L))}</div>
-        <div class="my-det-line">💳 <strong>${formatWon(r.amount_sell)}</strong></div>
+        <div class="my-det-line">💳 <strong>${formatWon(r.amount_sell)}</strong>${isPkg ? ` <span style="font-size:12px;color:#888">(${L("객실", "Room")} ${formatWon(r.pkg_room_sell)} + ${L("티켓", "Tickets")} ${formatWon(r.pkg_ticket_sell)})</span>` : ""}</div>
       </div>
     </div>
-    <h3 class="my-sec-title">${L("투숙자 정보", "Guest info")}</h3>
+    ${isPkg ? (() => {
+      const u = pkgUseStateF(r.code, L);
+      const stTx = { SOLD: L("미사용", "Unused"), USED: L("사용", "Used"), CANCELLED: L("취소", "Cancelled") };
+      const by = { SOLD: [], USED: [], CANCELLED: [] };
+      pkgCps.forEach((c) => (by[c.status] || (by[c.status] = [])).push(c));
+      let tab = uiState.myPkgTab; if (!["SOLD", "USED", "CANCELLED"].includes(tab)) tab = "SOLD";
+      const list = by[tab] || [];
+      const pOrder = [], byP = new Map();
+      list.forEach((c) => { if (!byP.has(c.product_id)) { byP.set(c.product_id, []); pOrder.push(c.product_id); } byP.get(c.product_id).push(c); });
+      const groups = !list.length ? `<div class="my-empty">${L("해당 상태의 쿠폰이 없습니다.", "No coupons in this status.")}</div>` : pOrder.map((pid) => {
+        const cs = byP.get(pid);
+        return `<div class="my-cp-group"><div class="my-cp-gname">${escapeHtml(cs[0].product_name || "")} <span class="my-cp-cnt">${cs.length} ${L("매", cs.length > 1 ? "tickets" : "ticket")}</span></div>${cs.map((c) => `<div class="tkd-cp"><div class="tkd-cp-info">
+            <div class="tkd-cp-nm">${escapeHtml(c.coupon_name || ticketLevelLabel(c.level, c.level_name, L))}</div>
+            <div class="tkd-cp-sub"><span class="tkd-cp-no">${escapeHtml(c.coupon_no)}</span> · <span class="tkd-cp-vl">🗓 ${escapeHtml(c.use_start_date || "")} ~ ${escapeHtml(c.use_end_date || "")}</span>${c.status === "USED" && c.used_at ? ` · ${L("사용", "Used")} ${escapeHtml(fmtDateTime(c.used_at))}` : ""}</div></div>
+            ${tab === "SOLD" ? `<button type="button" class="tkd-bc-btn my-pkg-bc" data-bc="${escapeHtml(c.coupon_no)}" data-pid="${escapeHtml(c.product_id)}">${L("바코드", "Barcode")}</button>` : `<span class="tkd-cp-stlabel st-${c.status}">${escapeHtml(stTx[c.status] || c.status)}</span>`}</div>`).join("")}</div>`;
+      }).join("");
+      return `<section class="tk-sec my-pkg-cps">
+        <h3 class="tk-sec-h">${L("발급 쿠폰", "Issued coupons")} <span class="my-badge pkg-use-${u.key}">${escapeHtml(u.label)}</span></h3>
+        <div class="tkd-tabs">${[["SOLD", L("미사용", "Unused")], ["USED", L("사용", "Used")], ["CANCELLED", L("취소", "Cancelled")]].map(([k, lb]) => `<button type="button" class="tkd-tab ${tab === k ? "on" : ""}" data-pkgt="${k}">${lb} <span class="tkd-tab-n">${by[k].length}</span></button>`).join("")}</div>
+        <div class="my-cp-groups">${groups}</div>
+        ${tab === "SOLD" && list.length ? `<p class="my-cp-guide">${L("‘바코드’를 눌러 현장 POS/KIOSK에서 스캔하세요. 쿠폰 1장 = 1인 1영업장.", "Tap Barcode to scan at the on-site POS/KIOSK. One coupon = one person, one venue.")}</p>` : ""}
+      </section>
+      <div class="tr-hint" style="margin:6px 0 14px">${cancelled
+        ? L("패키지를 취소해 티켓도 함께 취소되었습니다.", "The package was cancelled, so the tickets were cancelled too.")
+        : L("티켓은 사용기간 안에서 쓸 수 있습니다. 체크아웃 후에도 사용기간 안이면 쓸 수 있습니다. 패키지를 취소하면 티켓도 함께 취소됩니다.", "Tickets can be used within their valid period, even after check-out. Cancelling the package cancels the tickets too.")}</div>`;
+    })() : ""}
+    <div class="my-sec-head"><h3 class="my-sec-title">${L("투숙자 정보", "Guest info")}</h3>${accCanEditF(r) ? `<button type="button" class="btn-outline my-edit-btn" id="my_guest_edit">${L("수정", "Edit")}</button>` : ""}</div>
+    ${!accCanEditF(r) && r.status !== "CANCELLED" ? `<div class="tr-hint" style="margin:-4px 0 8px">${L("수정 가능 기간(체크인 전날까지)이 지났습니다. 변경이 필요하면 고객센터로 문의해 주세요.", "The edit period (until the day before check-in) has ended. Please contact customer support.")}</div>` : ""}
     <table class="bk-sum-tbl bk-done-tbl">
       <tr><th>${L("성명", "Name")}</th><td>${escapeHtml(guestFullName(g))}</td></tr>
       <tr><th>${L("이메일", "E-mail")}</th><td>${escapeHtml(g.email || "")}</td></tr>
@@ -2988,17 +4291,34 @@ function renderMyAccDetail(app, code) {
     ${supportBlockHtml(L)}
     <h3 class="my-sec-title">${L("취소 규정", "Cancellation policy")}</h3>
     <div class="my-cancel-policy ${pol.free ? "free" : "no"}">${escapeHtml(pol.text)}</div>
-    ${canCancel ? `<button id="my_cancel" class="btn-outline my-cancel-btn">${L("예약 취소", "Cancel reservation")}</button>` : ""}
+    ${canCancel ? `<button id="my_cancel" class="btn-outline my-cancel-btn">${isPkg ? L("패키지 취소", "Cancel package") : L("예약 취소", "Cancel reservation")}</button>` : ""}
+    ${isPkg && pkgUsed && !cancelled ? `<div class="my-cancel-policy no">${L("사용한 티켓이 있어 패키지를 취소할 수 없습니다.", "This package cannot be cancelled because a ticket has been used.")}</div>` : ""}
   </div>`;
+  document.getElementById("my_guest_edit")?.addEventListener("click", () => openAccGuestEditF(r.code));
+  app.querySelectorAll("[data-pkgt]").forEach((b) => b.addEventListener("click", () => { uiState.myPkgTab = b.dataset.pkgt; render(); }));
+  app.querySelectorAll(".my-pkg-bc").forEach((b) => b.addEventListener("click", () => openTicketBarcodePopup(r.code, b.dataset.bc, L, b.dataset.pid)));
   if (canCancel) {
     document.getElementById("my_cancel").addEventListener("click", () => {
+      const pkgNote = isPkg ? " " + L("티켓도 모두 함께 취소되어 쓸 수 없게 됩니다.", "All tickets will be cancelled too and can no longer be used.") : "";
       showCancelModal({
-        title: L("예약을 취소하시겠습니까?", "Cancel this reservation?"),
+        title: isPkg ? L("패키지를 취소하시겠습니까?", "Cancel this package?") : L("예약을 취소하시겠습니까?", "Cancel this reservation?"),
         refund,
-        note: refund > 0 ? L("무료취소 기한 이내 — 전액 환불됩니다.", "Within free-cancel period — full refund.")
-                         : L("환불 불가 대상 — 환불액은 0원입니다.", "Non-refundable — no refund."),
+        note: (refund > 0 ? L("무료취소 기한 이내 — 전액 환불됩니다.", "Within free-cancel period — full refund.")
+                          : L("환불 불가 대상 — 환불액은 0원입니다.", "Non-refundable — no refund.")) + pkgNote,
       }, L, () => {
-        r.status = "CANCELLED"; r.refund_amount = refund; r.cancelled_at = new Date().toISOString();
+        const now = new Date().toISOString();
+        r.status = "CANCELLED"; r.refund_amount = refund; r.cancelled_at = now;
+        if (isPkg) {
+          // 패키지 취소 = 객실 취소 + 미사용 쿠폰 전부 취소 (환불불가 기간도 동일 — PO 11-25)
+          const all = loadTicketCoupons(); let n = 0;
+          all.forEach((c) => { if (c.pkg_resv_code === r.code && c.status === "SOLD") { c.status = "CANCELLED"; c.cancelled_at = now; n++; } });
+          saveTicketCoupons(all);
+          r.pkg_api_log = Array.isArray(r.pkg_api_log) ? r.pkg_api_log : [];
+          r.pkg_api_log.push({ dt: now, api: "API 7 객실 취소", detail: "고객 취소", ok: true });
+          r.pkg_api_log.push(refund > 0
+            ? { dt: now, api: "API 14 쿠폰 삭제(D)", detail: `미사용 쿠폰 ${n}장 삭제 요청`, ok: true }
+            : { dt: now, api: "(API 14 보내지 않음)", detail: `위약 기간 — 쿠폰 삭제 불가. 하이원이 객실 취소 시 미사용 쿠폰 ${n}장 함께 취소 (업무흐름도 기준 · 하이원 확인 필요)`, ok: true });
+        }
         localStorage.setItem(STORAGE_RESV, JSON.stringify(list));
         render();
       });
@@ -3032,6 +4352,102 @@ function natInfo(v) {
   const code = M[key] ? key : (byName[key] || "");
   return M[code] || null;
 }
+/* ── 숙소 투숙자 · 티켓 구매자 정보 수정(2026-10-13 PO · 투어와 같은 방식) ──
+ *  숙소 = 체크인 전날까지(취소완료 제외) · 티켓 = 취소 가능한 동안(미사용 쿠폰 · 사용기간 종료 전)
+ *  저장 = 변경 이력(어드민 상세에 표시) + 변경 확인 메일(목업). 티켓 이메일 변경 시 쿠폰 메일 재발송(목업) */
+function openInfoEditModalF(opt) {
+  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
+  const v = { ...opt.values }; let err = "";
+  const wrap = document.createElement("div"); wrap.className = "my-modal-back";
+  const close = () => wrap.remove();
+  const field = (f) => {
+    const inp = f.type === "select"
+      ? `<select class="bk-input js-ie" data-k="${f.k}">${f.opts.map((o) => `<option value="${escapeHtml(o)}" ${v[f.k] === o ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select>`
+      : `<input class="bk-input js-ie" data-k="${f.k}" value="${escapeHtml(v[f.k] || "")}" ${f.ph ? `placeholder="${escapeHtml(f.ph)}"` : ""}>`;
+    return `<label style="display:block;${f.half ? "" : "grid-column:1/-1"}"><span class="bk-label">${escapeHtml(f.label)}${f.req ? " *" : ""}</span>${inp}</label>`;
+  };
+  const draw = () => {
+    wrap.innerHTML = `<div class="my-modal trm-modal trm-edit">
+      <div class="trm-head"><div><h3 style="margin:0">${escapeHtml(opt.title)}</h3><div class="tr-hint">${escapeHtml(opt.hint || "")}</div></div><button type="button" class="tr-lb-x js-ie-x" style="position:static;color:#333">✕</button></div>
+      <div class="trm-body"><div class="ie-grid">${opt.fields.map(field).join("")}</div>${err ? `<p class="bk-err">${escapeHtml(err)}</p>` : ""}</div>
+      <div class="my-modal-actions"><button type="button" class="btn-outline js-ie-x">${L("닫기", "Close")}</button><button type="button" class="btn-cta js-ie-save">${L("저장", "Save")}</button></div></div>`;
+    wrap.querySelectorAll(".js-ie-x").forEach((b) => b.addEventListener("click", close));
+    wrap.querySelectorAll(".js-ie").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => { v[el.dataset.k] = el.value; }));
+    wrap.querySelector(".js-ie-save").addEventListener("click", () => {
+      Object.keys(v).forEach((k) => { if (typeof v[k] === "string") v[k] = v[k].trim(); });
+      err = opt.validate(v); if (err) { draw(); return; }
+      const ch = opt.fields.filter((f) => (opt.values[f.k] || "") !== (v[f.k] || "")).map((f) => `${f.label} ${opt.values[f.k] || "-"} → ${v[f.k] || "-"}`);
+      if (!ch.length) { uiAlert(L("변경된 내용이 없습니다.", "Nothing changed.")); return; }
+      opt.onSave(v, ch); close();
+    });
+  };
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  document.body.appendChild(wrap); draw();
+}
+const EDIT_EMAIL_OK = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || "");
+/** 숙소 투숙자 정보 수정 가능 = 취소완료 아님 + 체크인 전날까지(오늘 < 체크인일) */
+function accCanEditF(r) { return r.status !== "CANCELLED" && todayKstYmd() < r.checkin; }
+function openAccGuestEditF(code) {
+  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
+  const list = loadJson(STORAGE_RESV, []); const r = list.find((x) => x.code === code); if (!r) return;
+  if (!accCanEditF(r)) { uiAlert(L("수정 가능 기간(체크인 전날까지)이 지났습니다. 고객센터로 문의해 주세요.", "The edit period (until the day before check-in) has ended. Please contact customer support.")); return; }
+  const g = r.guest || {};
+  openInfoEditModalF({
+    title: L("투숙자 정보 수정", "Edit guest info"), hint: L("체크인 전날까지 수정할 수 있습니다. 여권과 같은 영문으로 입력해 주세요.", "Editable until the day before check-in. Use English as on your passport."),
+    values: { nationality: g.nationality || NATIONALITIES[0], firstName: g.firstName || "", middleName: g.middleName || "", lastName: g.lastName || "", email: g.email || r.member_email || "", phoneCc: g.phoneCc || "+82", phone: g.phone || "" },
+    fields: [
+      { k: "nationality", label: L("국적", "Nationality"), type: "select", opts: NATIONALITIES, half: true },
+      { k: "email", label: L("이메일", "Email"), req: true, half: true },
+      { k: "firstName", label: L("영문 이름 (First)", "First name"), req: true, half: true, ph: "GILDONG" },
+      { k: "lastName", label: L("영문 성 (Last)", "Last name"), req: true, half: true, ph: "HONG" },
+      { k: "middleName", label: L("미들네임 (선택)", "Middle name"), half: true },
+      { k: "phoneCc", label: L("국가번호", "Country code"), type: "select", opts: PHONE_CCS, half: true },
+      { k: "phone", label: L("휴대폰 번호 (선택)", "Mobile (optional)") },
+    ],
+    validate: (v) => (!v.firstName || !v.lastName ? L("영문 이름과 성을 입력하세요.", "Enter first and last name.") : !EDIT_EMAIL_OK(v.email) ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : ""),
+    onSave: (v, ch) => {
+      const all = loadJson(STORAGE_RESV, []); const x = all.find((y) => y.code === code); const now = new Date().toISOString();
+      x.guest = { ...(x.guest || {}), ...v };
+      x.history = Array.isArray(x.history) ? x.history : [];
+      x.history.unshift({ dt: now, type: "투숙자 정보 변경", detail: ch.join(" · ") + (x.source_mode === "MANUAL" ? "" : " · PMS 반영 필요(API 12 투숙객 정보 변경)"), by: "고객" });
+      x.mails = x.mails || []; x.mails.push({ type: "INFO_CHANGED", to: [v.email], at: now });
+      localStorage.setItem(STORAGE_RESV, JSON.stringify(all));
+      render(); tkToast(L("수정되었습니다. 변경 확인 메일을 발송했습니다(목업).", "Saved. A confirmation email was sent (mock)."));
+    },
+  });
+}
+/** 티켓 구매자 정보 수정 가능 = 취소 가능한 동안(미사용 쿠폰 + 사용기간 종료 전) */
+function ticketCanEditF(orderNo) { const t = todayKstYmd(); return loadTicketCoupons().some((c) => c.order_no === orderNo && c.status === "SOLD" && c.use_end_date && t <= c.use_end_date); }
+function openTicketBuyerEditF(orderNo) {
+  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
+  const o = loadTicketOrders().find((x) => x.order_no === orderNo); if (!o) return;
+  if (!ticketCanEditF(orderNo)) { uiAlert(L("수정 가능 기간이 지났습니다(미사용 쿠폰 · 사용기간 종료 전까지). 고객센터로 문의해 주세요.", "The edit period has ended. Please contact customer support.")); return; }
+  const b = o.buyer || {}; const nm = String(b.name || "").trim(); const sp = nm.indexOf(" ");
+  openInfoEditModalF({
+    title: L("구매자 정보 수정", "Edit buyer info"), hint: L("미사용 쿠폰이 있고 사용기간이 끝나기 전까지 수정할 수 있습니다. 이메일을 바꾸면 쿠폰 메일을 새 주소로 다시 보냅니다.", "Editable while unused coupons are valid. Changing the email resends your coupons to the new address."),
+    values: { first: sp > 0 ? nm.slice(0, sp) : nm, last: sp > 0 ? nm.slice(sp + 1) : "", email: b.email || "", phone: b.phone || "", nationality: b.nationality || "" },
+    fields: [
+      { k: "first", label: L("이름(First)", "First name"), req: true, half: true },
+      { k: "last", label: L("성(Last)", "Last name"), req: true, half: true },
+      { k: "email", label: L("이메일", "Email"), req: true, half: true },
+      { k: "phone", label: L("전화", "Phone"), half: true },
+      { k: "nationality", label: L("국적", "Nationality"), half: true },
+    ],
+    validate: (v) => (!v.first || !v.last ? L("이름과 성을 입력하세요.", "Enter first and last name.") : !EDIT_EMAIL_OK(v.email) ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : ""),
+    onSave: (v, ch) => {
+      const all = loadTicketOrders(); const x = all.find((y) => y.order_no === orderNo); const now = new Date().toISOString();
+      const emailChanged = (x.buyer && x.buyer.email) !== v.email;
+      x.buyer = { name: `${v.first} ${v.last}`, phone: v.phone, email: v.email, nationality: v.nationality };
+      x.history = Array.isArray(x.history) ? x.history : [];
+      x.history.push({ at: now, by: "customer", type: "EDIT_BUYER", summary: `구매자 정보 변경 — ${ch.join(" · ")}` });
+      x.mails = x.mails || []; x.mails.push({ type: "INFO_CHANGED", to: [v.email], at: now });
+      if (emailChanged) { x.mails.push({ type: "COUPON_RESEND", to: [v.email], at: now }); x.history.push({ at: now, by: "system", type: "COUPON_RESEND", summary: `쿠폰 메일 재발송(목업) → ${v.email}` }); }
+      saveTicketOrders(all);
+      render(); tkToast(emailChanged ? L("수정되었습니다. 쿠폰 메일을 새 이메일로 다시 보냈습니다(목업).", "Saved. Coupons were resent to the new email (mock).") : L("수정되었습니다. 변경 확인 메일을 발송했습니다(목업).", "Saved. A confirmation email was sent (mock)."));
+    },
+  });
+}
+
 function renderMyTicketDetail(app, orderNo) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   const email = (currentUser() || {}).email || "";
@@ -3106,7 +4522,7 @@ function renderMyTicketDetail(app, orderNo) {
     <div class="my-det-meta">${metaLine}</div>
 
     <section class="tk-sec">
-      <h3 class="tk-sec-h">${L("구매자 정보", "Buyer info")}</h3>
+      <div class="my-sec-head"><h3 class="tk-sec-h">${L("구매자 정보", "Buyer info")}</h3>${ticketCanEditF(o.order_no) ? `<button type="button" class="btn-outline my-edit-btn" id="my_buyer_edit">${L("수정", "Edit")}</button>` : ""}</div>
       <table class="bk-sum-tbl bk-done-tbl">
         <tr><th>${L("성명", "Name")}</th><td>${escapeHtml(buyer.name || "-")}</td></tr>
         <tr><th>${L("국가", "Country")}</th><td>${escapeHtml(buyerCountry)}</td></tr>
@@ -3152,6 +4568,7 @@ function renderMyTicketDetail(app, orderNo) {
   app.querySelectorAll(".tkd-tab").forEach((b) => b.addEventListener("click", () => { uiState.myTicketTab = b.dataset.tkt; render(); }));
   app.querySelectorAll(".tkd-bc-btn").forEach((b) => b.addEventListener("click", () => openTicketBarcodePopup(o.order_no, b.dataset.bc, L, b.dataset.pid)));
   if (canCancelNow) document.getElementById("my_cancel").addEventListener("click", () => openTicketPartialCancel(o.order_no, L));
+  document.getElementById("my_buyer_edit")?.addEventListener("click", () => openTicketBuyerEditF(o.order_no));
 }
 
 /** 쿠폰별 바코드 팝업 — 큰 Code128 + 상품·레벨·사용기간·상태 */
@@ -3182,7 +4599,7 @@ function openTicketBarcodePopup(orderNo, focusNo, L, productId) {
     const slides = list.map((c) => `
       <div class="tkbc-slide" data-cn="${escapeHtml(c.coupon_no)}">
         <div class="tkbc-prod">${escapeHtml(c.product_name || "")}</div>
-        <div class="tkbc-lvrow"><span class="tkbc-lvpill ${c.level === 2 ? "child" : "adult"}">${escapeHtml(ticketLevelLabel(c.level, c.level_name, L))}</span><span class="tkbc-cpn">${escapeHtml(c.coupon_name || "")}</span></div>
+        <div class="tkbc-lvrow">${(c.level_name === "아동" || c.level_name === "소인" || c.level_name === "성인" || c.level_name === "대인") ? `<span class="tkbc-lvpill ${(c.level_name === "아동" || c.level_name === "소인") ? "child" : "adult"}">${escapeHtml(ticketLevelLabel(c.level, c.level_name, L))}</span>` : ""}<span class="tkbc-cpn">${escapeHtml(c.coupon_name || "")}</span></div>
         <svg class="tkbc-svg js-bc" data-code="${escapeHtml(c.coupon_no)}"></svg>
         <div class="tkbc-no">${escapeHtml(c.coupon_no)}</div>
         <div class="tkbc-meta">🗓 ${L("사용기간", "Valid")} ${escapeHtml(c.use_start_date || "")} ~ ${escapeHtml(c.use_end_date || "")}</div>
@@ -3241,7 +4658,7 @@ function openTicketPartialCancel(orderNo, L) {
   const cancellable = (c) => c.order_no === orderNo && c.status === "SOLD" && c.use_end_date && today <= c.use_end_date;
   const lineKey = (c) => c.product_id + "|" + c.level;
   const cs = loadTicketCoupons().filter(cancellable);
-  if (!cs.length) { alert(L("취소 가능한 쿠폰이 없습니다.", "No cancellable coupons.")); return; }
+  if (!cs.length) { uiAlert(L("취소 가능한 쿠폰이 없습니다.", "No cancellable coupons.")); return; }
   const order = []; const map = new Map();
   cs.forEach((c) => { const k = lineKey(c); if (!map.has(k)) { map.set(k, { product_id: c.product_id, product_name: c.product_name, level: c.level, level_name: c.level_name, unit: c.sell, max: 0 }); order.push(k); } map.get(k).max++; });
   const lines = order.map((k) => map.get(k));
@@ -3337,7 +4754,9 @@ function showCancelModal(opt, L, onConfirm) {
   wrap.querySelector("#mm_ok").addEventListener("click", () => { close(); onConfirm(); });
 }
 
-/** 내 계정정보 관리 (My Profile) — 기본 투숙객 정보 + 비밀번호 변경 */
+/** 내 계정정보 (My Profile) — 새 디자인 (PO 11-30 · 가입 항목 + 휴대폰(선택))
+ *  계정 카드(로그인 이메일 · 비밀번호 변경) + 기본 투숙객 정보 카드(자동 채움 스위치 · 국적* · 이름* · 미들 · 성* · 연락 이메일* · 휴대폰(선택))
+ *  필수 빨간 * · 틀린 칸 빨간 테두리 · 필수 다 채우기 전 [Save] 회색 · 저장하면 알림 후 마이페이지로 */
 function renderMyProfile(app) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   if (!requireLogin("#/mypage/profile")) return;
@@ -3354,127 +4773,1606 @@ function renderMyProfile(app) {
   };
   const natOpts = `<option value="">${L("선택", "Select")}</option>` + NATIONALITIES.map((n) => `<option value="${escapeHtml(n)}" ${p.nationality === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
   const ccOpts = PHONE_CCS.map((c) => `<option value="${escapeHtml(c)}" ${p.phoneCc === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("");
-
-  app.innerHTML = `<div class="my-wrap my-profile">
-    <a class="my-back" href="#/mypage">← ${L("나의 예약", "My Bookings")}</a>
-    <h2 class="my-title">${L("내 계정정보", "My Profile")}</h2>
-
-    <div class="mp-toggle-row">
-      <div>
-        <div class="mp-toggle-title">${L("기본 투숙객 정보로 사용", "Set as default guest information for reservation")}</div>
-        <div class="mp-toggle-sub">${L("켜면 예약 단계에서 아래 정보가 자동으로 채워집니다. (제출 전 수정 가능)", "When on, the info below auto-fills at booking. You can still edit before submit.")}</div>
+  const ph = L("영문만 입력", "Use only English letters");
+  app.innerHTML = `<div class="pf2">
+    <h1 class="pf2-title">${L("내 계정정보", "My Profile")}</h1>
+    <section class="pf2-card">
+      <h2 class="pf2-h">${L("계정", "Account")}</h2>
+      <div class="pf2-acc"><div><small>${L("로그인 이메일", "Sign-in email")}</small><b>${escapeHtml(email)}</b></div><button type="button" class="d-btn-outline pf2-pwbtn" id="mp_chpw">${L("비밀번호 변경", "Change password")}</button></div>
+    </section>
+    <section class="pf2-card bk-main">
+      <h2 class="pf2-h">${L("기본 투숙객 정보", "Default guest information")}</h2>
+      <div class="pf2-toggle">
+        <div><b>${L("예약할 때 자동으로 채우기", "Set as default guest information for reservation")}</b><small>${L("켜면 예약 단계에서 아래 정보가 자동으로 채워집니다. (제출 전 수정 가능)", "When on, the info below auto-fills at booking. You can still edit before submitting.")}</small></div>
+        <label class="mp-switch"><input type="checkbox" id="mp_default" ${p.useAsDefault ? "checked" : ""}><span class="mp-slider"></span></label>
       </div>
-      <label class="mp-switch"><input type="checkbox" id="mp_default" ${p.useAsDefault ? "checked" : ""}><span class="mp-slider"></span></label>
-    </div>
-
-    <div class="mp-form">
-      <label class="bk-label">${L("국적", "Nationality")}</label>
-      <select id="mp_nat" class="bk-input">${natOpts}</select>
+      <label class="bk-label">${L("국적", "Nationality")}${REQ}</label>
+      <select id="mp_nat" class="bk-input bk-select">${natOpts}</select>
       <div class="bk-row3">
-        <div><label class="bk-label">${L("영문 이름 (First)", "First name")}</label><input id="mp_first" class="bk-input" value="${escapeHtml(p.firstName)}" placeholder="Use only English letters"></div>
-        <div><label class="bk-label">${L("미들네임 (선택)", "Middle name")}</label><input id="mp_middle" class="bk-input" value="${escapeHtml(p.middleName)}" placeholder="Use only English letters"></div>
-        <div><label class="bk-label">${L("영문 성 (Last)", "Last name")}</label><input id="mp_last" class="bk-input" value="${escapeHtml(p.lastName)}" placeholder="Use only English letters"></div>
+        <div><label class="bk-label">${L("영문 이름 (First)", "First name")}${REQ}</label><input id="mp_first" class="bk-input" value="${escapeHtml(p.firstName)}" placeholder="${ph}"></div>
+        <div><label class="bk-label">${L("미들네임", "Middle name")}</label><input id="mp_middle" class="bk-input" value="${escapeHtml(p.middleName)}" placeholder="${ph}"></div>
+        <div><label class="bk-label">${L("영문 성 (Last)", "Last name")}${REQ}</label><input id="mp_last" class="bk-input" value="${escapeHtml(p.lastName)}" placeholder="${ph}"></div>
       </div>
-      <label class="bk-label">${L("이메일", "Email")}</label>
+      <label class="bk-label">${L("이메일", "Email")}${REQ}</label>
       <input id="mp_email" class="bk-input" type="email" value="${escapeHtml(p.email)}" placeholder="you@example.com">
-      <div class="mp-hint">${L("예약 확인 메일이 이 주소로 발송됩니다.", "Booking confirmation will be sent to this email.")}</div>
-      <label class="bk-label">${L("휴대폰 번호 (선택)", "Phone number")}</label>
-      <div class="bk-phone"><select id="mp_cc" class="bk-input bk-cc">${ccOpts}</select><input id="mp_phone" class="bk-input" inputmode="tel" value="${escapeHtml(p.phone)}" placeholder="Phone number"></div>
-      <div class="mp-links"><a href="javascript:void(0)" id="mp_chpw">${L("비밀번호 변경", "Change password")}</a></div>
+      <p class="bk-help">${L("예약 확인 메일이 이 주소로 발송됩니다.", "Booking confirmation will be sent to this email.")}</p>
+      <label class="bk-label">${L("휴대폰 번호", "Phone number")}</label>
+      <div class="bk-phone"><select id="mp_cc" class="bk-input bk-select bk-cc">${ccOpts}</select><input id="mp_phone" class="bk-input" inputmode="tel" value="${escapeHtml(p.phone)}" placeholder="10-0000-0000"></div>
       <p class="bk-err" id="mp_err" style="display:none"></p>
-      <div class="mp-actions">
-        <button id="mp_cancel" class="btn-outline">${L("취소", "Cancel")}</button>
-        <button id="mp_save" class="btn-cta">${L("저장", "Save")}</button>
-      </div>
-    </div>
+      <div class="pf2-actions"><button id="mp_cancel" class="d-btn-outline btn-m">${L("취소", "Cancel")}</button><button id="mp_save" class="d-btn-primary btn-m">${L("저장", "Save")}</button></div>
+    </section>
   </div>`;
-
+  const v = (id) => ((app.querySelector("#" + id) || {}).value || "").trim();
+  const enRe = /^[A-Za-z][A-Za-z\s'-]*$/, emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  bkWireReady(app, "#mp_save", () => !!v("mp_nat") && enRe.test(v("mp_first")) && enRe.test(v("mp_last")) && (!v("mp_middle") || enRe.test(v("mp_middle"))) && emailRe.test(v("mp_email")));
   app.querySelector("#mp_cancel").addEventListener("click", () => { location.hash = "#/mypage"; });
   app.querySelector("#mp_chpw").addEventListener("click", () => showChangePwModal(email, L));
   app.querySelector("#mp_save").addEventListener("click", () => {
-    const np = {
-      useAsDefault: app.querySelector("#mp_default").checked,
-      nationality: app.querySelector("#mp_nat").value,
-      firstName: (app.querySelector("#mp_first").value || "").trim(),
-      middleName: (app.querySelector("#mp_middle").value || "").trim(),
-      lastName: (app.querySelector("#mp_last").value || "").trim(),
-      email: (app.querySelector("#mp_email").value || "").trim(),
-      phoneCc: app.querySelector("#mp_cc").value,
-      phone: (app.querySelector("#mp_phone").value || "").trim(),
-    };
-    const errEl = app.querySelector("#mp_err");
-    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(np.email);
-    let msg = "";
-    if (!np.firstName || !np.lastName) msg = L("영문 이름과 성을 입력하세요.", "Enter first and last name.");
-    else if (!emailOk) msg = L("올바른 이메일을 입력하세요.", "Enter a valid email.");
-    if (msg) { errEl.textContent = msg; errEl.style.display = "block"; return; }
+    const np = { useAsDefault: app.querySelector("#mp_default").checked, nationality: v("mp_nat"), firstName: v("mp_first").toUpperCase(), middleName: v("mp_middle").toUpperCase(), lastName: v("mp_last").toUpperCase(), email: v("mp_email"), phoneCc: v("mp_cc"), phone: v("mp_phone") };
+    const bad = [];
+    if (!np.nationality) bad.push(["mp_nat", L("국적을 선택하세요.", "Select your nationality.")]);
+    if (!enRe.test(np.firstName)) bad.push(["mp_first", L("이름을 영문으로 입력하세요.", "Enter your first name in English letters.")]);
+    if (np.middleName && !enRe.test(np.middleName)) bad.push(["mp_middle", L("미들네임은 영문만 입력하세요.", "Use only English letters.")]);
+    if (!enRe.test(np.lastName)) bad.push(["mp_last", L("성을 영문으로 입력하세요.", "Enter your last name in English letters.")]);
+    if (!emailRe.test(np.email)) bad.push(["mp_email", L("올바른 이메일을 입력하세요.", "Enter a valid email.")]);
+    if (bkShowInvalid(app, bad, "#mp_err", L)) return;
     saveProfile(email, np);
-    alert(L("저장되었습니다.", "Saved."));
     location.hash = "#/mypage";
+    tkToast(L("저장되었습니다.", "Saved."));
   });
 }
 
-/** 비밀번호 변경 모달 — 로그인의 이메일 인증 → 비번 입력 재사용(세션 인증 시 생략) */
+/** 비밀번호 변경 팝업 — 본인 확인(6자리 코드) → 새 비밀번호 · 로그인 화면과 같은 입력 · 공지 팝업 틀 (PO 11-30) */
 function showChangePwModal(email, L) {
-  const verified = uiState.pwVerified === true;
   const wrap = document.createElement("div");
-  wrap.className = "my-modal-back";
-  const close = () => wrap.remove();
+  wrap.className = "pw2-root";
+  const close = () => { wrap.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  const frame = (title, inner) => `<div class="pw2-dim"></div><div class="pw2" role="dialog" aria-modal="true"><div class="pw2-h"><h2>${escapeHtml(title)}</h2><button type="button" class="ntp-x pw2-x" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div><div class="pw2-b">${inner}</div></div>`;
+  const wireClose = () => { wrap.querySelector(".pw2-x").addEventListener("click", close); wrap.querySelector(".pw2-dim").addEventListener("click", close); };
   const drawVerify = () => {
-    wrap.innerHTML = `<div class="my-modal">
-      <h3>${L("본인 확인", "Verify your identity")}</h3>
-      <p class="my-modal-note">${L("인증번호를 이메일로 보냈습니다.", "We sent a verification code to your email.")}<br><span style="color:#7c3aed">${escapeHtml(email)}</span><br>${L("프로토타입: 아무 6자리 숫자나 입력하면 통과합니다.", "Prototype: enter any 6 digits.")}</p>
-      <input id="cp_code" class="bk-input" inputmode="numeric" maxlength="6" placeholder="000000" style="letter-spacing:6px;text-align:center">
-      <p class="bk-err" id="cp_err1" style="display:none"></p>
-      <div class="my-modal-actions"><button class="btn-outline" id="cp_close">${L("닫기", "Close")}</button><button class="btn-cta" id="cp_verify">${L("인증하기", "Verify")}</button></div>
-    </div>`;
-    wrap.querySelector("#cp_close").addEventListener("click", close);
-    wrap.querySelector("#cp_verify").addEventListener("click", () => {
-      const code = (wrap.querySelector("#cp_code").value || "").trim();
-      if (!/^\d{6}$/.test(code)) { const e = wrap.querySelector("#cp_err1"); e.textContent = L("6자리 숫자를 입력하세요.", "Enter 6 digits."); e.style.display = "block"; return; }
-      uiState.pwVerified = true;
-      drawNewPw();
-    });
+    wrap.innerHTML = frame(L("본인 확인", "Verify your identity"), `
+      <p class="lg2-sub">${L(`${escapeHtml(email)} 으로 보낸 6자리 코드를 입력해 주세요.`, `Enter the 6-digit code we sent to <b>${escapeHtml(email)}</b>.`)}</p>
+      <label class="bk-label">${L("인증번호", "Verification code")}${REQ}</label>${lgCodeBoxesHtml()}
+      <p class="lg2-proto">${L("프로토타입: 아무 6자리 숫자나 입력하면 통과합니다.", "Prototype: enter any 6 digits.")}</p>
+      <button id="cp_verify" class="d-btn-primary btn-m lg2-btn" disabled>${L("확인", "Verify")}</button>`);
+    wireClose();
+    const btn = wrap.querySelector("#cp_verify");
+    const get = lgWireCodeBoxes(wrap, (val) => { btn.disabled = !/^\d{6}$/.test(val); });
+    btn.addEventListener("click", () => { if (/^\d{6}$/.test(get())) { uiState.pwVerified = true; drawNewPw(); } });
+    wrap.querySelector(".lg2-cbox").focus();
   };
   const drawNewPw = () => {
-    wrap.innerHTML = `<div class="my-modal">
-      <h3>${L("새 비밀번호 설정", "Set a new password")}</h3>
-      <label class="bk-label">${L("새 비밀번호 (8자 이상)", "New password (8+ chars)")}</label>
-      <input id="cp_pw" class="bk-input" type="password" placeholder="Password">
-      <label class="bk-label">${L("새 비밀번호 확인", "Confirm password")}</label>
-      <input id="cp_pw2" class="bk-input" type="password" placeholder="Confirm password">
-      <p class="bk-err" id="cp_err2" style="display:none"></p>
-      <div class="my-modal-actions"><button class="btn-outline" id="cp_close2">${L("닫기", "Close")}</button><button class="btn-cta" id="cp_save">${L("변경하기", "Update")}</button></div>
-    </div>`;
-    wrap.querySelector("#cp_close2").addEventListener("click", close);
+    wrap.innerHTML = frame(L("새 비밀번호 설정", "Set a new password"), `
+      <label class="bk-label">${L("새 비밀번호", "New password")}${REQ}</label><input id="cp_pw" class="bk-input" type="password" autocomplete="new-password">
+      <p class="bk-help">${L("안전을 위해 8자 이상으로 정해 주세요.", "Please use at least 8 characters for a safer password.")}</p>
+      <label class="bk-label">${L("새 비밀번호 확인", "Confirm new password")}${REQ}</label><input id="cp_pw2" class="bk-input" type="password" autocomplete="new-password">
+      <p class="bk-err" id="cp_err" style="display:none"></p>
+      <button id="cp_save" class="d-btn-primary btn-m lg2-btn">${L("비밀번호 변경", "Update password")}</button>`);
+    wireClose();
     wrap.querySelector("#cp_save").addEventListener("click", () => {
-      const pw = wrap.querySelector("#cp_pw").value || "";
-      const pw2 = wrap.querySelector("#cp_pw2").value || "";
-      const e = wrap.querySelector("#cp_err2");
-      if (pw.length < 8) { e.textContent = L("비밀번호는 8자 이상이어야 합니다.", "Password must be at least 8 characters."); e.style.display = "block"; return; }
-      if (pw !== pw2) { e.textContent = L("비밀번호가 일치하지 않습니다.", "Passwords do not match."); e.style.display = "block"; return; }
+      const pw = wrap.querySelector("#cp_pw").value || "", pw2 = wrap.querySelector("#cp_pw2").value || "";
+      const bad = []; if (pw.length < 8) bad.push(["cp_pw", L("비밀번호는 8자 이상이어야 합니다.", "Password must be at least 8 characters.")]); if (!pw2 || pw2 !== pw) bad.push(["cp_pw2", L("비밀번호가 일치하지 않습니다.", "Passwords do not match.")]);
+      if (bkShowInvalid(wrap, bad, "#cp_err", L)) return;
       const members = loadMembers();
       const m = members.find((x) => String(x.email || "").toLowerCase() === String(email).toLowerCase());
       if (m) { m.password = pw; saveMembers(members); }
       close();
-      alert(L("비밀번호가 변경되었습니다.", "Your password has been changed."));
+      tkToast(L("비밀번호가 변경되었습니다.", "Your password has been changed."));
     });
   };
   document.body.appendChild(wrap);
-  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
-  if (verified) drawNewPw(); else drawVerify();
+  document.addEventListener("keydown", esc);
+  if (uiState.pwVerified === true) drawNewPw(); else drawVerify();
 }
 
 /* ─── Main render ─── */
+/* ═══════════════════ FAQ (공개 · #/faq) — 어드민 FAQ 읽기전용 노출 ═══════════════════
+ * 진입: Mypage 드롭다운 > FAQ (로그인 불필요)
+ * 구조: 검색(질문+답변 본문) + 1뎁스 칩(전체 기본) + 2뎁스 소제목 그룹 + 아코디언
+ * '전체'일 때 상단 '자주 묻는 질문(pinned)' 별도 섹션.
+ * 노출: 스펙 §7 — visibility Y + 카테고리 체인 유효·노출, 미분류 제외. i18n EN/ZH(zh 없으면 en). */
+const STORAGE_FAQ_SEED_VER = "high1_faq_seed_ver";
+const FAQ_SEED_VER = 2; // 어드민과 동일 버전. 올라가면 시드만 있는 경우 덮어씀.
+function loadFaqCats() { return ldJson(STORAGE_FAQ_CATEGORIES, []); }
+function loadFaqItemsF() { return ldJson(STORAGE_FAQ_ITEMS, []); }
+// FAQ 데모 시드(어드민 ensureFaqStores와 100% 동일 콘텐츠). 어드민 미접속 단독 열람 대비.
+function faqSeedData() {
+  const now = new Date().toISOString();
+  const IMG = (t, c) => `<p><img src="https://placehold.co/720x360/${c}/ffffff?text=${encodeURIComponent(t)}" alt="${t}"></p>`;
+  const cats = [
+    { id: "fc_ski", name_en: "Ski & Snowboard", name_zh: "滑雪·单板", depth: 1, parent_id: null, order: 1, visibility: "Y", updated: now },
+    { id: "fc_ski_lift", name_en: "Lift Pass", name_zh: "缆车票", depth: 2, parent_id: "fc_ski", order: 1, visibility: "Y", updated: now },
+    { id: "fc_ski_rental", name_en: "Equipment Rental", name_zh: "器材租赁", depth: 2, parent_id: "fc_ski", order: 2, visibility: "Y", updated: now },
+    { id: "fc_ski_lesson", name_en: "Lessons", name_zh: "滑雪课程", depth: 2, parent_id: "fc_ski", order: 3, visibility: "Y", updated: now },
+    { id: "fc_water", name_en: "Water World", name_zh: "水上世界", depth: 1, parent_id: null, order: 2, visibility: "Y", updated: now },
+    { id: "fc_water_ticket", name_en: "Tickets", name_zh: "门票", depth: 2, parent_id: "fc_water", order: 1, visibility: "Y", updated: now },
+    { id: "fc_water_fac", name_en: "Facilities", name_zh: "设施", depth: 2, parent_id: "fc_water", order: 2, visibility: "Y", updated: now },
+    { id: "fc_gondola", name_en: "Gondola", name_zh: "高空缆车", depth: 1, parent_id: null, order: 3, visibility: "Y", updated: now },
+    { id: "fc_booking", name_en: "Booking & Payment", name_zh: "预订与支付", depth: 1, parent_id: null, order: 4, visibility: "Y", updated: now },
+    { id: "fc_cancel", name_en: "Cancellation & Refund", name_zh: "取消与退款", depth: 1, parent_id: null, order: 5, visibility: "Y", updated: now },
+    { id: "fc_account", name_en: "Account & Membership", name_zh: "账户与会员", depth: 1, parent_id: null, order: 6, visibility: "Y", updated: now },
+    { id: "fc_resort", name_en: "Resort & Facilities", name_zh: "度假村与设施", depth: 1, parent_id: null, order: 7, visibility: "Y", updated: now },
+    { id: "fc_resort_dining", name_en: "Dining", name_zh: "餐饮", depth: 2, parent_id: "fc_resort", order: 1, visibility: "Y", updated: now },
+    { id: "fc_resort_parking", name_en: "Parking & Access", name_zh: "停车与交通", depth: 2, parent_id: "fc_resort", order: 2, visibility: "Y", updated: now },
+    { id: "fc_etc", name_en: "Others", name_zh: "其他", depth: 1, parent_id: null, order: 8, visibility: "Y", updated: now },
+  ];
+  let n = 0;
+  const mk = (c1, c2, q, a, pinned) => ({ id: "fq_" + (++n), cat1_id: c1, cat2_id: c2, question_en: q, question_zh: "", answer_en: a, answer_zh: "", pinned: !!pinned, visibility: "Y", order: n, updated: now });
+  const items = [
+    mk("fc_ski", "fc_ski_lift", "How do I use my lift pass?", `<p>Your lift pass is issued as a <strong>digital barcode</strong> immediately after payment. Open <strong>My Bookings</strong> to find it.</p><p>At the resort, show the barcode on your phone screen at the POS kiosk or to a staff member — no paper ticket needed.</p><ul><li>Peak season lifts: 08:30–16:30</li><li>Night session: 18:30–22:00</li><li>Last boarding is 20 minutes before closing.</li></ul>${IMG("High1 Lift Pass", "7c3aed")}<p>If the barcode fails to scan, staff can retrieve your booking with the reservation number in your confirmation email.</p>`, true),
+    mk("fc_ski", "fc_ski_lift", "What are the lift operating hours?", `<p>Lifts run <strong>08:30–16:30</strong> during the day, and selected lifts operate a night session from 18:30 to 22:00. Hours may change with weather and season.</p>`, false),
+    mk("fc_ski", "fc_ski_lift", "Can I get a refund for an unused lift pass?", `<p>Unused lift passes can be <strong>fully refunded</strong> before the valid end date. Once a pass has been scanned (used), it is non-refundable.</p>`, false),
+    mk("fc_ski", "fc_ski_rental", "What equipment can I rent, and how much?", `<p>Our rental shop offers a full range of gear for all levels:</p><ul><li>Ski set (ski + boots + poles)</li><li>Snowboard set (board + boots)</li><li>Helmet, goggles, and wear (jacket &amp; pants)</li></ul>${IMG("Rental Shop Guide", "0ea5e9")}<p>Sizes from kids to adults are available. Bring a photo ID for the deposit. Same-day size exchange is free.</p>`, true),
+    mk("fc_ski", "fc_ski_rental", "Do I need to reserve rental equipment in advance?", `<p>Advance reservation is recommended on weekends and holidays, but walk-ins are accepted based on availability. Reserving online guarantees your size.</p>`, false),
+    mk("fc_ski", "fc_ski_lesson", "Are there ski lessons for beginners?", `<p>Yes. Beginner group lessons run every morning and afternoon, and private lessons can be arranged. Beginners start on gentle slopes with certified instructors.</p>`, false),
+    mk("fc_ski", "fc_ski_lesson", "What languages are lessons available in?", `<p>Lessons are available in <strong>Korean and English</strong>. Chinese-speaking instructors are available on request during peak season.</p>`, false),
+    mk("fc_water", "fc_water_ticket", "What's included in a Water World day pass?", `<p>A Water World day pass gives you access to:</p><ul><li>Indoor and outdoor pools</li><li>Water slides and the wave pool</li><li>Spa and hot spring zones</li></ul>${IMG("Water World Map", "06b6d4")}<p>Towels and lockers are available for rent inside. Please bring a swimsuit and swim cap. The outdoor zone is seasonal and may close in winter.</p>`, true),
+    mk("fc_water", "fc_water_ticket", "Is there a height or age restriction?", `<p>Children under 100&nbsp;cm must be accompanied by an adult, and some slides require a minimum height of 120&nbsp;cm for safety.</p>`, false),
+    mk("fc_water", "fc_water_fac", "Are lockers and towels available?", `<p>Yes. Lockers, towels, and swimwear are available for rent near the entrance. A refundable deposit applies to lockers.</p>`, false),
+    mk("fc_water", "fc_water_fac", "Is there a family or kids zone?", `<p>There is a dedicated kids' zone with shallow pools and gentle slides, plus family changing rooms.</p>`, false),
+    mk("fc_gondola", null, "How long is the gondola ride and what will I see?", `<p>The gondola ride takes about <strong>15 minutes</strong> each way to the summit, offering panoramic views of the ridgeline and, in winter, the snow-covered valleys. A cafe and observation deck await at the top.</p>`, true),
+    mk("fc_gondola", null, "Does the gondola run in bad weather?", `<p>The gondola may pause or stop during strong winds, thunderstorms, or heavy fog for safety. Check same-day notices at the station or in the app.</p>`, false),
+    mk("fc_booking", null, "Which payment methods are accepted?", `<p>We accept major international credit cards (Visa, Mastercard, JCB, American Express) and popular local payment options. All prices are charged in KRW.</p>`, true),
+    mk("fc_booking", null, "Can I book multiple products in one order?", `<p>Yes. Add multiple tickets and products to one cart and check out together — a single confirmation will list every item.</p>`, false),
+    mk("fc_booking", null, "When will I receive my confirmation and coupon?", `<p>Your confirmation email and coupon(s) are issued <strong>immediately after payment</strong>. If you don't see them, check your spam folder or open My Bookings.</p>`, false),
+    mk("fc_cancel", null, "How do I cancel my booking?", `<p>Go to <strong>My Bookings</strong>, open the order, and select the item(s) to cancel. Refund amounts follow each product's cancellation policy shown at checkout.</p>`, true),
+    mk("fc_cancel", null, "How long do refunds take?", `<p>Refunds are returned to your original payment method. Card refunds typically take <strong>3–7 business days</strong> depending on your issuer.</p>`, false),
+    mk("fc_cancel", null, "Can I partially cancel an order?", `<p>Yes. For orders with multiple coupons, you can cancel selected units while keeping the rest. Open the order in My Bookings and choose the units to cancel.</p>`, false),
+    mk("fc_account", null, "Do I need an account to book?", `<p>You can browse without an account, but a login is required to complete a booking so we can issue and manage your coupons.</p>`, false),
+    mk("fc_account", null, "How do I reset my password?", `<p>On the login screen, tap <strong>Forgot password</strong> and follow the email link to set a new one.</p>`, false),
+    mk("fc_resort", "fc_resort_dining", "What dining options are available at the resort?", `<p>The resort offers Korean, Western, and Asian dining, cafes, and convenience stores. Operating hours vary by outlet and season.</p>`, false),
+    mk("fc_resort", "fc_resort_parking", "Is parking available and is it free?", `<p>On-site parking is available. Standard parking is <strong>free</strong>; some premium areas may charge a fee during peak periods.</p>`, false),
+    mk("fc_etc", null, "Where can I find lost items?", `<p>Please contact the information desk or CS Center with the date and location. Found items are held for 30 days.</p>`, false),
+  ];
+  return { cats, items };
+}
+function faqCanReseed() {
+  try {
+    const cats = JSON.parse(localStorage.getItem(STORAGE_FAQ_CATEGORIES) || "[]");
+    const items = JSON.parse(localStorage.getItem(STORAGE_FAQ_ITEMS) || "[]");
+    if ((!cats || !cats.length) && (!items || !items.length)) return true;
+    return Array.isArray(cats) && cats.every((c) => /^fc_/.test(c.id));
+  } catch (e) { return true; }
+}
+function ensureFaqSeedFront() {
+  try {
+    if (localStorage.getItem(STORAGE_FAQ_SEED_VER) === String(FAQ_SEED_VER)) return;
+    if (faqCanReseed()) {
+      const s = faqSeedData();
+      localStorage.setItem(STORAGE_FAQ_CATEGORIES, JSON.stringify(s.cats));
+      localStorage.setItem(STORAGE_FAQ_ITEMS, JSON.stringify(s.items));
+    }
+    localStorage.setItem(STORAGE_FAQ_SEED_VER, String(FAQ_SEED_VER));
+  } catch (e) {}
+}
+function faqTxt(en, zh) { return (uiState.lang === "zh" && zh) ? zh : (en || zh || ""); }
+function faqStripHtml(html) { const d = document.createElement("div"); d.innerHTML = String(html || ""); return (d.textContent || "").toLowerCase(); }
+function faqVisibleItems() {
+  const cats = loadFaqCats(); const byId = {}; cats.forEach((c) => (byId[c.id] = c));
+  return loadFaqItemsF().filter((q) => {
+    if (q.visibility === "N" || !q.cat1_id) return false;                 // 미노출·미분류 제외
+    const c1 = byId[q.cat1_id]; if (!c1 || c1.visibility === "N") return false;
+    if (q.cat2_id) { const c2 = byId[q.cat2_id]; if (!c2 || c2.visibility === "N" || c2.parent_id !== c1.id) return false; }
+    return true;
+  });
+}
+/* ═══ FAQ — 클룩 도움말 방식 (PO 11-30 A안) ═══
+ *  홈: 큰 검색창 → 인기 질문(어드민 「상단 고정」) → 카테고리 카드 → 고객센터 안내
+ *  카테고리: PC = 왼쪽 카테고리 목록 + 오른쪽 소분류별 질문 · 휴대폰 = 맨 위 카테고리 고르기
+ *  검색: 결과 수 + 질문 목록(카테고리 경로) · 결과 없음이면 고객센터 안내 */
+function renderFaqPage(app) {
+  const cats = loadFaqCats();
+  const byId = {}; cats.forEach((c) => (byId[c.id] = c));
+  const tops = cats.filter((c) => c.depth === 1 && c.visibility !== "N").sort((a, b) => (a.order || 0) - (b.order || 0));
+  const all = faqVisibleItems();
+  const L = (ko, en) => (uiState.lang === "ko" ? (ko || en) : (en || ko));
+  const qRaw = uiState.faq.q || "";
+  const q = qRaw.trim().toLowerCase();
+  const activeCat = tops.some((t) => t.id === uiState.faq.cat) ? uiState.faq.cat : "";
+  const sortFn = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (a.order || 0) - (b.order || 0);
+  const catRank = (it) => { const c = byId[it.cat1_id]; return c ? (c.order || 0) : 999; };
+  const cnt = (id) => all.filter((it) => it.cat1_id === id).length;
+  const catName = (c) => faqTxt(c.name_en, c.name_zh);
+  const CHEV = `<svg class="fq2-chev" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>`;
+  const GO = `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 5l5 5-5 5"/></svg>`;
+  const item = (it, withPath) => {
+    const open = !!uiState.faq.open[it.id];
+    const c1 = byId[it.cat1_id]; const c2 = it.cat2_id ? byId[it.cat2_id] : null;
+    const path = [c1 && catName(c1), c2 && catName(c2)].filter(Boolean).join(" › ");
+    return `<div class="fq2-item ${open ? "open" : ""}">
+      <button type="button" class="fq2-q js-faq-q" data-id="${escapeHtml(it.id)}" aria-expanded="${open}">
+        <span class="fq2-q-t">${withPath && path ? `<small>${escapeHtml(path)}</small>` : ""}${escapeHtml(faqTxt(it.question_en, it.question_zh))}</span>${CHEV}
+      </button>
+      ${open ? `<div class="fq2-a">${faqTxt(it.answer_en, it.answer_zh) || "<p>-</p>"}</div>` : ""}
+    </div>`;
+  };
+  const box = (list, withPath) => `<div class="fq2-box">${list.map((it) => item(it, withPath)).join("")}</div>`;
+  const help = `<div class="fq2-help"><div><b>${L("원하는 답을 찾지 못하셨나요?", "Still need help?")}</b><p>${L("고객센터로 문의해 주세요. 이메일 · WhatsApp · 카카오톡으로 답해 드립니다.", "Contact our CS Center by email, WhatsApp or KakaoTalk.")}</p></div><a href="#/info/cs" class="d-btn-outline btn-m">${L("고객센터", "Customer Service")}</a></div>`;
+  const search = `<form class="fq2-search" id="faqSearchForm" onsubmit="return false">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.8"/><path d="M13.3 13.3L17 17"/></svg>
+      <input type="text" id="faqSearch" placeholder="${escapeHtml(L("궁금한 내용을 검색해 보세요", "Search FAQs"))}" value="${escapeHtml(qRaw)}" autocomplete="off">
+      ${qRaw ? `<button type="button" class="fq2-clear" id="faqClear" aria-label="Clear"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>` : ""}
+      <button type="submit" class="d-btn-primary fq2-sbtn">${L("검색", "Search")}</button>
+    </form>`;
+
+  let body = "";
+  if (q) {
+    const list = all.filter((it) => faqTxt(it.question_en, it.question_zh).toLowerCase().includes(q) || faqStripHtml(faqTxt(it.answer_en, it.answer_zh)).includes(q))
+      .sort((a, b) => (catRank(a) - catRank(b)) || sortFn(a, b));
+    body = `<div class="fq2-res-h">${L(`“${escapeHtml(qRaw.trim())}” 검색 결과 ${list.length}건`, `${list.length} result${list.length === 1 ? "" : "s"} for “${escapeHtml(qRaw.trim())}”`)}</div>
+      ${list.length ? box(list, true) : `<div class="fq2-empty">${L("검색 결과가 없습니다. 다른 단어로 찾아보시거나 고객센터로 문의해 주세요.", "No results. Try other words or contact our CS Center.")}</div>`}
+      ${help}`;
+  } else if (activeCat) {
+    const c = byId[activeCat];
+    const direct = all.filter((it) => it.cat1_id === activeCat && !it.cat2_id).sort(sortFn);
+    const subs = cats.filter((x) => x.depth === 2 && x.parent_id === activeCat && x.visibility !== "N").sort((a, b) => (a.order || 0) - (b.order || 0))
+      .map((s) => ({ s, list: all.filter((it) => it.cat2_id === s.id).sort(sortFn) })).filter((g) => g.list.length);
+    const groups = (direct.length ? box(direct) : "") + subs.map((g) => `<h3 class="fq2-sub">${escapeHtml(catName(g.s))}</h3>${box(g.list)}`).join("");
+    body = `<div class="fq2-crumb"><a href="javascript:void(0)" class="js-faq-home">FAQ</a>${GO}<span>${escapeHtml(catName(c))}</span></div>
+      <div class="fq2-cat">
+        <aside class="fq2-side">
+          <button type="button" class="bk-input bk-select fq2-sel js-faq-sel" aria-haspopup="dialog">${escapeHtml(catName(c))} (${cnt(c.id)})</button>
+          <nav class="fq2-nav"><button type="button" class="fq2-nav-i js-faq-cat" data-cat=""><span>${L("전체", "All")}</span><em>${all.length}</em></button>${tops.map((t) => `<button type="button" class="fq2-nav-i js-faq-cat ${t.id === activeCat ? "on" : ""}" data-cat="${escapeHtml(t.id)}"><span>${escapeHtml(catName(t))}</span><em>${cnt(t.id)}</em></button>`).join("")}</nav>
+        </aside>
+        <div class="fq2-main"><h2 class="fq2-h2">${escapeHtml(catName(c))}</h2>${groups || `<div class="fq2-empty">${L("등록된 질문이 없습니다.", "No questions yet.")}</div>`}${help}</div>
+      </div>`;
+  } else {
+    const pop = all.filter((it) => it.pinned).sort((a, b) => (catRank(a) - catRank(b)) || ((a.order || 0) - (b.order || 0)));
+    body = `${pop.length ? `<h2 class="fq2-h2">${L("자주 묻는 질문", "Popular questions")}</h2>${box(pop)}` : ""}
+      <h2 class="fq2-h2">${L("카테고리별 보기", "Browse by category")}</h2>
+      <div class="fq2-cards">${tops.map((t) => `<button type="button" class="fq2-card js-faq-cat" data-cat="${escapeHtml(t.id)}"><span class="fq2-card-t"><b>${escapeHtml(catName(t))}</b><small>${L(`질문 ${cnt(t.id)}개`, `${cnt(t.id)} question${cnt(t.id) === 1 ? "" : "s"}`)}</small></span>${GO}</button>`).join("")}</div>
+      ${help}`;
+  }
+
+  app.innerHTML = `<div class="fq2">
+    <section class="fq2-hero"><div class="fq2-hero-in">
+      <h1 class="faq-title">${L("무엇을 도와드릴까요?", "How can we help you?")}</h1>
+      ${search}
+    </div></section>
+    <div class="fq2-wrap">${body}</div>
+  </div>`;
+
+  const go = (patch) => { Object.assign(uiState.faq, patch, { open: {} }); renderFaqPage(app); window.scrollTo(0, 0); };
+  const rerenderKeepFocus = () => { renderFaqPage(app); const el = document.getElementById("faqSearch"); if (el) { el.focus(); const v = el.value; el.value = ""; el.value = v; } };
+  app.querySelector("#faqSearch")?.addEventListener("input", (e) => { uiState.faq.q = e.target.value; uiState.faq.open = {}; rerenderKeepFocus(); });
+  app.querySelector("#faqSearchForm")?.addEventListener("submit", () => { uiState.faq.q = (app.querySelector("#faqSearch")?.value || ""); uiState.faq.open = {}; renderFaqPage(app); });
+  app.querySelector("#faqClear")?.addEventListener("click", () => go({ q: "" }));
+  app.querySelectorAll(".js-faq-cat").forEach((b) => b.addEventListener("click", () => go({ cat: b.getAttribute("data-cat"), q: "" })));
+  // 휴대폰·태블릿 카테고리 고르기 = 아래에서 올라오는 목록 팝업 (PO 11-30)
+  app.querySelector(".js-faq-sel")?.addEventListener("click", () => {
+    const CK = `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>`;
+    const el = document.createElement("div"); el.className = "fq2-sh-root";
+    el.innerHTML = `<div class="fq2-sh-dim"></div><div class="fq2-sh" role="dialog" aria-modal="true"><div class="fq2-sh-h"><h2>${L("카테고리", "Category")}</h2><button type="button" class="fq2-sh-x" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
+      <div class="fq2-sh-list"><button type="button" class="fq2-sh-i" data-cat=""><span>${L("전체", "All")} <em>${all.length}</em></span></button>${tops.map((t) => `<button type="button" class="fq2-sh-i ${t.id === activeCat ? "on" : ""}" data-cat="${escapeHtml(t.id)}"><span>${escapeHtml(catName(t))} <em>${cnt(t.id)}</em></span>${t.id === activeCat ? CK : ""}</button>`).join("")}</div></div>`;
+    const close = () => { el.remove(); document.body.style.overflow = ""; };
+    el.querySelector(".fq2-sh-dim").addEventListener("click", close);
+    el.querySelector(".fq2-sh-x").addEventListener("click", close);
+    el.querySelectorAll(".fq2-sh-i").forEach((b) => b.addEventListener("click", () => { close(); go({ cat: b.dataset.cat, q: "" }); }));
+    document.body.appendChild(el); document.body.style.overflow = "hidden";
+  });
+  app.querySelector(".js-faq-home")?.addEventListener("click", () => go({ cat: "", q: "" }));
+  app.querySelectorAll(".js-faq-q").forEach((b) => b.addEventListener("click", () => { const id = b.getAttribute("data-id"); uiState.faq.open[id] = !uiState.faq.open[id]; const y = window.scrollY; renderFaqPage(app); window.scrollTo(0, y); }));
+}
+
+/* ═══════════════════════════════════════════════════════════
+ * 투어 (Tour) — 프런트 PC 상품 상세 (투어상품-정책서 §13 · 2026-09-30 PO 확정 구성)
+ *  - 데이터 = 어드민 저장값을 그대로 읽는다(high1_tour_*_v1). 프런트 전용 시드 없음(PO).
+ *  - 판매가 = 어드민 tourSellPrice()와 같은 공식 · S19-C 날짜별 입금가·마진(개별/상속) 반영
+ *  - 선택 순서 고정: 날짜 → 옵션 → 수량 (PO). 장바구니 없음 — [Book now] 바로 예약(PO)
+ *  - 예약 마감 = 이용일 전날 23:59 (잠정 고정 · 어드민 컷오프 기능은 T-18에서 논의)
+ * ═══════════════════════════════════════════════════════════ */
+const STORAGE_TOUR_CATEGORIES_F = "high1_tour_categories_v1";
+const STORAGE_TOUR_PRODUCTS_F = "high1_tour_products_v1";
+const STORAGE_TOUR_RATES_F = "high1_tour_rates_v1";
+const STORAGE_TOUR_ORDERS_F = "high1_tour_orders_v1";
+const TOUR_ORDER_ACTIVE_F = ["CONFIRMED", "PARTIAL"]; // 인원 집계 대상(취소·이관 제외)
+const TOUR_RATE_MIN_F = -49, TOUR_RATE_MAX_F = 99;
+// 코드 데이터 라벨(글로서리 Track A 대응) — [KO, EN, ZH]
+const TOUR_LABELS_F = {
+  lang: { EN: ["영어", "English", "英语"], ZH: ["중국어", "Chinese", "中文"], KO: ["한국어", "Korean", "韩语"], JA: ["일본어", "Japanese", "日语"] },
+  type: { JOIN: ["조인 그룹", "Join-in group", "拼团"], PRIVATE: ["프라이빗 투어", "Private tour", "私人团"] },
+  meet: { MEETING_POINT: ["지정장소 미팅", "Meet at designated spot", "指定地点集合"], HOTEL_PICKUP: ["호텔 픽업", "Hotel pickup", "酒店接送"], CUSTOMER_PICKUP: ["고객 지정 장소", "Pickup at your location", "指定地点接送"] },
+};
+const TR_ICON = {
+  globe: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  users: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+  check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  x: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  img: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+};
+const tourL = (ko, en, zh) => (uiState.lang === "ko" ? ko : uiState.lang === "zh" ? (zh || en) : en);
+const tl3 = (arr) => (!arr ? "" : uiState.lang === "ko" ? arr[0] : uiState.lang === "zh" ? arr[2] : arr[1]);
+/** 콘텐츠 다국어(Track C) — ZH 화면에서 ZH가 있으면 ZH, 없으면 EN. KO 필드는 없음 → KO 화면도 EN */
+/** 상세 이미지(PC) · 대표 썸네일 = PC 1번 (PO 2026-10-01) */
+function tourImgsF(p) { return ((p && p.images && p.images.pc) || []).filter((m) => m && m.data_url).slice(0, 10); }
+function tourThumbF(p) { const a = tourImgsF(p); return a.length ? a[0].data_url : ""; }
+function tourTx(obj, base) { if (!obj) return ""; const en = obj[base + "_en"], zh = obj[base + "_zh"]; return (uiState.lang === "zh" && zh) ? zh : (en || zh || ""); }
+
+function loadTourCatsF() { const a = ldJson(STORAGE_TOUR_CATEGORIES_F, []); return Array.isArray(a) ? a : []; }
+function loadTourProductsF() { const a = ldJson(STORAGE_TOUR_PRODUCTS_F, []); return (Array.isArray(a) ? a : []).map(tourNormF); }
+function loadTourRatesF() { const v = ldJson(STORAGE_TOUR_RATES_F, {}); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
+function loadTourOrdersF() { const a = ldJson(STORAGE_TOUR_ORDERS_F, []); return Array.isArray(a) ? a : []; }
+/** 방어적 정규화 — 어드민 v0.7.45+ 구조 기준(옵션별 itin·included). 빈 값만 채운다 */
+function tourNormF(p) {
+  (p.options || []).forEach((o) => {
+    o.dates = o.dates || {};
+    ["add", "exclude"].forEach((k) => { if (!Array.isArray(o.dates[k])) o.dates[k] = String(o.dates[k] || "").split(/[,\s]+/).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)); });
+    o.itin = o.itin || {}; ["departures", "programs", "arrivals"].forEach((k) => { if (!Array.isArray(o.itin[k])) o.itin[k] = []; });
+    if (!Array.isArray(o.included)) o.included = (p.content && p.content.included) || [];
+    if (!Array.isArray(o.excluded)) o.excluded = (p.content && p.content.excluded) || [];
+    o.qty_types = o.qty_types || [];
+  });
+  p.content = p.content || {}; p.images = p.images || {};
+  // 이미지 구좌 정리(PO 2026-10-01): ~~thumb_pc·thumb_mo·hero_pc·hero_mo·gallery~~ → pc[] · mo[] (각 최대 10장 · 1번 = 대표 · 썸네일 겸용)
+  if (!Array.isArray(p.images.pc) || !Array.isArray(p.images.mo)) {
+    const im = p.images, g = im.gallery || [];
+    const pc = [].concat(im.hero_pc || [], g); if (!pc.length) pc.push(...(im.thumb_pc || []));
+    const mo = [].concat(im.hero_mo || [], g); if (!mo.length) mo.push(...(im.thumb_mo || []), ...pc);
+    p.images = { pc: pc.filter((m) => m && m.data_url).slice(0, 10), mo: mo.filter((m) => m && m.data_url).slice(0, 10) };
+  }
+  return p;
+}
+/** 판매가 — 어드민 tourSellPrice()와 동일(정수 연산 · 10원 올림) */
+function tourSellF(base, type, value) { return calcSellPriceF(base, type, value); } // 공통 함수 (통합정책서 4.1)
+function tourIsBaseF(o, ds) { const d = o.dates || {}; if (!d.from || !d.to || ds < d.from || ds > d.to) return false; return (d.weekdays || []).includes(new Date(ds + "T00:00:00").getDay()); }
+function tourSaleDatesF(o) {
+  const d = o.dates || {}; const set = new Set();
+  if (d.from && d.to && d.from <= d.to) { const cur = new Date(d.from + "T00:00:00"), end = new Date(d.to + "T00:00:00"); let g = 0; while (cur <= end && g++ < 800) { const ds = ymdFromDate(cur); if (tourIsBaseF(o, ds)) set.add(ds); cur.setDate(cur.getDate() + 1); } }
+  (d.add || []).forEach((x) => set.add(x)); (d.exclude || []).forEach((x) => set.delete(x));
+  return [...set].sort();
+}
+/** 예약 가능한 가장 이른 이용일 — 예약 마감 = 이용일 전날 23:59 (잠정, T-18) → 내일부터 */
+function tourMinBookableF() { return addCalendarDaysYmd(todayKstYmd(), 1); }
+/* ── 프라이빗 · 고객 지정 출발지·도착지(2026-10-13 PO · 사업부 협의 반영) ──
+ *  출발지 kind="CUSTOMER": time~time_to = 출발 가능 시간 → 고객 입력 pickup_custom = { time(10분 단위), place } — 1곳 · 지도 링크 없음
+ *  도착지 kind="CUSTOMER": 도착 시각 없음(정시 도착 컴플레인 방지) · 옵션당 1곳 → 고객 입력 dropoff_custom = { place } (10-13 '출발 장소와 동일' 체크 폐지 · 구 데이터 same:true는 출발 장소로 표시) */
+function tourStopCustomF(s) { return !!(s && s.kind === "CUSTOMER"); }
+function tourStopTimeF(s) { return s ? (tourStopCustomF(s) && s.time_to ? `${s.time}–${s.time_to}` : s.time || "") : ""; }
+function tourHmF(t) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function tourPickupSlotsF(s) { // 출발 가능 시간 안 10분 단위
+  const a = tourHmF(s && s.time), b = tourHmF(s && (s.time_to || s.time)); const out = [];
+  if (a == null || b == null) return out;
+  for (let m = a; m <= b; m += 10) out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+  return out;
+}
+/** 고객 입력 출발 정보 — 구 데이터(배열)는 첫 장소만 */
+function tourPickupOfF(o) { const v = o && o.pickup_custom; return Array.isArray(v) ? (v[0] || null) : (v || null); }
+function tourArrCustomF(op) { return op && op.itin ? (op.itin.arrivals || []).find(tourStopCustomF) || null : null; }
+/** 운행 시각 — 도착 시각이 없으면(고객 지정 도착) 시작만 "06:00~" */
+function tourRangeF(t) { return t && t.start ? (t.end ? `${t.start}–${t.end}` : `${t.start}~`) : "--:--"; }
+function tourPickupLabelF(o, pick) {
+  if (tourStopCustomF(pick)) { const x = tourPickupOfF(o); return x ? `${x.time} ${x.place}` : ""; }
+  return pick ? `${pick.time} ${tourTx(pick, "name")}` : "";
+}
+function tourPickupHtmlF(o, pick) {
+  if (tourStopCustomF(pick)) { const x = tourPickupOfF(o); return x ? `<div><strong>${escapeHtml(x.time || "")}</strong> ${escapeHtml(x.place || "")}</div><div class="tr-hint">${escapeHtml(tourL("고객 지정 장소", "Your chosen location", "您指定的地点"))}</div>` : "-"; }
+  return pick ? `<div><strong>${escapeHtml(pick.time)}</strong> ${escapeHtml(tourTx(pick, "name"))}${pick.map_url ? ` · <a href="${escapeHtml(pick.map_url)}" target="_blank" rel="noopener" class="tr-link">${tourL("지도", "Map", "地图")} ↗</a>` : ""}</div>` : "-";
+}
+function tourDropoffTextF(o, pick) {
+  const d = o && o.dropoff_custom; if (!d) return "";
+  if (d.same) { const x = tourPickupOfF(o); const pl = x ? x.place : pick && !tourStopCustomF(pick) ? tourTx(pick, "name") : ""; return tourL("출발 장소와 동일", "Same as departure place", "与出发地点相同") + (pl ? ` (${pl})` : ""); }
+  return d.place || "";
+}
+function tourBlankPickupF() { return { time: "", place: "" }; }
+function tourBlankDropoffF() { return { place: "" }; }
+/** 수정 화면 초기값 — 구 데이터(출발 장소와 동일)는 출발 장소를 채워 보여준다 */
+function tourDropoffInitF(o) { const d = o && o.dropoff_custom; if (!d) return tourBlankDropoffF(); if (d.same) { const x = tourPickupOfF(o); return { place: x ? x.place : "" }; } return { place: d.place || "" }; }
+/** 고객 지정 입력 — 출발(시간·장소) / 도착(출발 장소와 동일 · 장소). 예약 화면 · 마이페이지 수정 공용 */
+function tourPickupFormF(stop, pf, err) {
+  const slots = tourPickupSlotsF(stop);
+  return `<div class="trb-pc"><div class="trb-pc-g">
+      <label><span class="bk-label">${tourL("출발 시간", "Departure time", "出发时间")} *</span><select class="bk-input js-tpc" data-k="time"><option value="">--:--</option>${slots.map((t) => `<option value="${t}" ${pf.time === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label><span class="bk-label">${tourL("출발 장소 (호텔명 · 주소)", "Departure place (hotel or address)", "出发地点（酒店名或地址）")} *</span><input class="bk-input js-tpc" data-k="place" maxlength="120" value="${escapeHtml(pf.place || "")}" placeholder="${escapeHtml(tourL("예) 롯데호텔 서울 정문", "e.g. Lotte Hotel Seoul, main entrance"))}"></label>
+    </div>${err ? `<div class="bk-err" style="margin-top:4px">${escapeHtml(err)}</div>` : ""}</div>`;
+}
+function tourDropoffFormF(arr, it, df, err) {
+  return `<div class="trb-pickbox"><div class="trb-pick-t">${escapeHtml(tourTx(arr, "name"))} <span class="tr-cpick">${escapeHtml(tourL("고객 지정", "You choose", "自选地点"))}</span></div>${tourTx(arr, "detail") ? `<div class="tkf-detail-html trb-pick-d">${tourTx(arr, "detail")}</div>` : ""}${tourTx(it, "arr_notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "arr_notice"))}</div>` : ""}</div>
+    <div class="trb-pc"><label><span class="bk-label">${tourL("도착 장소 (호텔명 · 주소)", "Drop-off place (hotel or address)", "下车地点（酒店名或地址）")} *</span><input class="bk-input js-tdc" maxlength="120" value="${escapeHtml(df.place || "")}" placeholder="${escapeHtml(tourL("예) 명동역 6번 출구", "e.g. Myeongdong Station Exit 6"))}"></label>
+      ${err ? `<div class="bk-err" style="margin-top:4px">${escapeHtml(err)}</div>` : ""}</div>`;
+}
+function tourWireCustomF(root, pf, df, redraw) {
+  root.querySelectorAll(".js-tpc").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => { pf[el.dataset.k] = el.value; }));
+  root.querySelector(".js-tdc")?.addEventListener("input", (e) => { df.place = e.target.value; });
+}
+function tourValidateCustomF(pick, arr, pf, df) {
+  const e = {};
+  if (tourStopCustomF(pick)) {
+    if (!tourPickupSlotsF(pick).includes(pf.time)) e.pickup_custom = tourL(`출발 시간을 선택하세요(${tourStopTimeF(pick)}).`, `Select a departure time (${tourStopTimeF(pick)}).`);
+    else if (!String(pf.place || "").trim()) e.pickup_custom = tourL("출발 장소(호텔명 · 주소)를 입력하세요.", "Enter the departure place.");
+  }
+  if (arr && !String(df.place || "").trim()) e.dropoff_custom = tourL("도착 장소(호텔명 · 주소)를 입력하세요.", "Enter the drop-off place.");
+  return e;
+}
+function tourCleanPickupF(pf) { return { time: pf.time, place: String(pf.place || "").trim() }; }
+function tourCleanDropoffF(df) { return { place: String(df.place || "").trim() }; }
+
+/** 옵션 출발·종료 시각 — 가장 이른 출발지 / 가장 늦은 도착지 */
+function tourTimesF(o) {
+  const pick = (l) => (l || []).map((s) => s.time).filter((t) => /^\d{1,2}:\d{2}$/.test(t || "")).sort();
+  const dep = pick(o.itin.departures), arr = pick(o.itin.arrivals);
+  return { start: dep[0] || "", end: arr.length ? arr[arr.length - 1] : "" };
+}
+/** 무료취소 = 이용일 N일 전 00:00 (정책 v0.4-10: 일 단위 통일 · 구 시간 단위는 올림 변환) */
+function tourFcPartsF(fc) { const n = Number(fc && fc.value); if (!fc || !n) return null; const d = fc.unit === "HOUR" ? Math.max(1, Math.ceil(n / 24)) : n; return { d, hh: "00" }; }
+/** 선택한 이용일 기준 실제 무료취소 마감 문구 */
+function tourFcDeadlineF(fc, ds) {
+  const x = tourFcPartsF(fc); if (!x || !ds) return "";
+  const dl = addCalendarDaysYmd(ds, -x.d);
+  const pretty = uiState.lang === "ko" ? dl : new Date(dl + "T00:00:00").toLocaleDateString(uiState.lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric" });
+  return tourL(`${pretty} 00:00까지 무료 취소`, `Free cancellation until ${pretty}, 00:00`, `${pretty} 00:00前可免费取消`);
+}
+function tourFreeCancelLineF(fc) {
+  const x = tourFcPartsF(fc); if (!x) return "";
+  return tourL(`이용일 ${x.d}일 전 ${x.hh}:00까지 무료 취소`, `Free cancellation until ${x.hh}:00, ${x.d} day${x.d > 1 ? "s" : ""} before the tour date`, `出行日前${x.d}天${x.hh}:00前可免费取消`);
+}
+function tourCatVisF(catId) { const c = loadTourCatsF().find((x) => x.id === catId); return !!c && c.visibility !== "N"; }
+/** 상품 프런트 노출 — 카테고리·상품 노출 + 판매기간 + 노출 옵션 1개 이상 */
+function tourProductVisibleF(p) {
+  const t = todayKstYmd();
+  if (!p || p.visibility === "N" || !tourCatVisF(p.category_id)) return false;
+  if (p.sale_start_date && t < p.sale_start_date) return false;
+  if (p.sale_end_date && t > p.sale_end_date) return false;
+  return (p.options || []).some((o) => o.visibility !== "N");
+}
+function tourVisibleOptionsF(p) { return (p.options || []).filter((o) => o.visibility !== "N").slice().sort((a, b) => (a.order || 0) - (b.order || 0)); }
+/** 날짜별 입금가·마진 → 수량유형별 판매가 (S19-C 개별/상속) */
+function tourDayPricesF(p, o, ds, rates) {
+  const e = ((rates || loadTourRatesF())[`${p.id}|${o.id}`] || {})[ds] || {};
+  let mt = o.margin && o.margin.type === "amount" ? "amount" : "rate", mv = o.margin ? o.margin.value : 0;
+  if (e.m != null && e.m !== "") { if (typeof e.m === "object") { mt = e.m.t === "amount" ? "amount" : "rate"; mv = e.m.v; } else mv = e.m; }
+  return (o.qty_types || []).map((q) => { const base = e.p && e.p[q.id] !== undefined && e.p[q.id] !== "" ? e.p[q.id] : q.base_price; return { q, sell: tourSellF(base, mt, mv), base: Number(base) || 0, mt, mv }; }); // base·mt·mv = 예약 시점 스냅샷용(S19-D 정산)
+}
+function tourFromPriceF(p) {
+  const vals = []; tourVisibleOptionsF(p).forEach((o) => (o.qty_types || []).forEach((q) => { const s = tourSellF(q.base_price, o.margin && o.margin.type, o.margin && o.margin.value); if (s != null) vals.push(s); }));
+  return vals.length ? Math.min(...vals) : null;
+}
+/** 날짜·옵션 상태 — 정책 §13.3 판정 순서(미노출 → 최대인원 → 최소인원). 인원 숫자는 화면에 쓰지 않는다 */
+function tourDayStateF(p, o, ds, ctx) {
+  const e = (ctx.rates[`${p.id}|${o.id}`] || {})[ds] || {};
+  const heads = ctx.heads[`${o.id}|${ds}`] || 0;
+  const sale = ctx.sale[o.id].has(ds);
+  if (!sale || ds < ctx.minDate) return { ok: false, st: "none", heads };
+  if (e.closed) return { ok: false, st: "closed", heads };
+  const max = o.max_pax === "" || o.max_pax == null ? null : Number(o.max_pax);
+  if (max != null && heads >= max) return { ok: false, st: "full", heads, max };
+  const min = Number(o.min_pax) || 1;
+  return { ok: true, st: "ok", heads, max, min }; // v0.8.67 PO: 최소인원 = 안내용(조인 행사) → ~~출발 확정/모집 중~~ 구분 폐지
+}
+function tourCtxF(p) {
+  const rates = loadTourRatesF(); const heads = {};
+  loadTourOrdersF().filter((x) => x.product_id === p.id && TOUR_ORDER_ACTIVE_F.includes(x.status)).forEach((x) => { const k = `${x.option_id}|${x.date}`; heads[k] = (heads[k] || 0) + (x.qty || []).reduce((s, q) => s + (Number(q.count) || 0), 0); });
+  const sale = {}; (p.options || []).forEach((o) => { sale[o.id] = new Set(tourSaleDatesF(o)); });
+  return { rates, heads, sale, minDate: tourMinBookableF() };
+}
+const TOUR_ST_LABEL = { ok: ["예약 가능", "Available", "可预订"], full: ["예약마감", "Sold out", "已售罄"], closed: ["예약마감", "Unavailable", "不可预订"] };
+
+/* ─── GNB: Tour ▾ 카테고리(노출 + 노출 상품 있음) ─── */
+function renderTourGnb() {
+  const menu = document.getElementById("tourNavMenu"); if (!menu) return;
+  const prods = loadTourProductsF().filter(tourProductVisibleF);
+  const cats = loadTourCatsF().filter((c) => c.visibility !== "N" && prods.some((p) => p.category_id === c.id)).sort((a, b) => (a.order || 0) - (b.order || 0));
+  menu.innerHTML = cats.length ? cats.map((c) => `<a href="#/tour/cat/${encodeURIComponent(c.id)}" data-ic="${/private|vehicle|car|프라이빗|차량/i.test((c.id || "") + " " + (c.name_en || "") + " " + (c.name_ko || "")) ? "car" : "bus"}">${escapeHtml(tourTx(c, "name"))}</a>`).join("") : `<span style="display:block;padding:9px 18px;font-size:12px;color:#999">${tourL("판매 중인 투어가 없습니다", "No tours available")}</span>`;
+  gnbDecorate(menu);
+}
+/* ─── 카테고리 진입: 노출 상품 1개 → 바로 상세 / 2개 이상 → 목록 / 0개 → 안내 (PO) ─── */
+function renderTourCategory(app, catId) {
+  const cat = loadTourCatsF().find((c) => c.id === catId);
+  const list = loadTourProductsF().filter((p) => p.category_id === catId && tourProductVisibleF(p));
+  if (cat && cat.visibility !== "N" && list.length === 1) { location.replace("#/tour/p/" + encodeURIComponent(list[0].id)); return; }
+  const cards = list.map((p) => { const img = tourImgsF(p)[0]; const from = tourFromPriceF(p);
+    return `<a class="tr-lcard" href="#/tour/p/${encodeURIComponent(p.id)}"><div class="tr-lcard-img">${img ? `<img src="${escapeHtml(img.data_url)}" alt="">` : ""}</div><div class="tr-lcard-b"><div class="tr-lcard-t">${escapeHtml(tourTx(p, "name"))}</div><div class="tr-lcard-p">${from != null ? `${tourL("최저", "From", "起")} <strong>${formatWon(from)}</strong>` : ""}</div></div></a>`; }).join("");
+  app.innerHTML = `<div class="content-wrap" style="padding-top:32px"><h1 class="tr-title">${escapeHtml(cat ? tourTx(cat, "name") : "Tour")}</h1>
+    ${list.length && cat && cat.visibility !== "N" ? `<div class="tr-lgrid">${cards}</div>` : `<div class="tkf-empty" style="padding:40px 0">${tourL("판매 중인 투어가 없습니다.", "No tours are available.", "暂无可预订的行程。")}</div>`}</div>`;
+}
+
+/* ─── 투어 상품 상세 (#/tour/p/:id) — v0.8.55 피드백 반영(PO 2026-09-30) ─── */
+function tourStateF(pid) {
+  if (!uiState.tour || uiState.tour.pid !== pid) uiState.tour = { pid, date: "", optId: "", qty: {}, month: "", viewOpt: "", open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, notice: "" };
+  return uiState.tour;
+}
+/** 이미지 확대 보기(라이트박스) — 갤러리·프로그램·출발지 상세 이미지 공용. ‹ › 이동 · Esc/배경 클릭 닫기 */
+function trLightbox(urls, start) {
+  if (!urls || !urls.length) return;
+  let i = Math.max(0, Math.min(urls.length - 1, start || 0));
+  document.getElementById("trLb")?.remove();
+  const el = document.createElement("div"); el.id = "trLb"; el.className = "tr-lb";
+  const draw = () => {
+    el.innerHTML = `<button type="button" class="tr-lb-x" aria-label="close">✕</button>
+      ${urls.length > 1 ? `<button type="button" class="tr-lb-nav prev" aria-label="prev">‹</button><button type="button" class="tr-lb-nav next" aria-label="next">›</button>` : ""}
+      <div class="tr-lb-stage"><img src="${escapeHtml(urls[i])}" alt=""></div>
+      <div class="tr-lb-cnt">${i + 1} / ${urls.length}</div>
+      ${urls.length > 1 ? `<div class="tr-lb-thumbs">${urls.map((u, k) => `<img src="${escapeHtml(u)}" data-k="${k}" class="${k === i ? "on" : ""}" alt="">`).join("")}</div>` : ""}`;
+    el.querySelector(".tr-lb-x").onclick = close;
+    el.querySelector(".prev") && (el.querySelector(".prev").onclick = (e) => { e.stopPropagation(); i = (i - 1 + urls.length) % urls.length; draw(); });
+    el.querySelector(".next") && (el.querySelector(".next").onclick = (e) => { e.stopPropagation(); i = (i + 1) % urls.length; draw(); });
+    el.querySelectorAll(".tr-lb-thumbs img").forEach((t) => (t.onclick = (e) => { e.stopPropagation(); i = Number(t.dataset.k); draw(); }));
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); if (e.key === "ArrowLeft" && urls.length > 1) { i = (i - 1 + urls.length) % urls.length; draw(); } if (e.key === "ArrowRight" && urls.length > 1) { i = (i + 1) % urls.length; draw(); } };
+  function close() { el.remove(); document.removeEventListener("keydown", onKey); }
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.classList.contains("tr-lb-stage")) close(); });
+  document.addEventListener("keydown", onKey);
+  draw(); document.body.appendChild(el);
+}
+/** 스티키 네비 스크롤 연동 하이라이트 — 네비 바로 아래에 걸친 섹션을 활성화 */
+function trScrollSpy() {
+  const nav = document.querySelector(".tr-nav"); if (!nav) return;
+  const btns = [...nav.querySelectorAll(".place-nav-btn[data-sec]")];
+  const line = (parseInt(getComputedStyle(document.documentElement).getPropertyValue("--topbar-h"), 10) || 64) + (parseInt(getComputedStyle(document.documentElement).getPropertyValue("--nav-h"), 10) || 52) + 24;
+  let cur = btns[0] && btns[0].dataset.sec;
+  btns.forEach((b) => { const s = document.getElementById("tr-sec-" + b.dataset.sec); if (s && s.getBoundingClientRect().top - line <= 0) cur = b.dataset.sec; });
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4 && btns.length) cur = btns[btns.length - 1].dataset.sec; // 맨 아래 = 마지막 섹션
+  btns.forEach((b) => b.classList.toggle("active", b.dataset.sec === cur));
+}
+if (!window.__trSpyBound) { window.__trSpyBound = true; window.addEventListener("scroll", () => { if (document.querySelector(".tr-nav")) trScrollSpy(); }, { passive: true }); }
+
+const TR_FOLD_H = 300; // Story·Guide·Policy 접힘 높이(px) — PO 2026-09-30 확정(제안값)
+function renderTourDetail(app, pid) {
+  const p = loadTourProductsF().find((x) => x.id === pid);
+  if (!p || !tourProductVisibleF(p)) { app.innerHTML = `<div class="content-wrap" style="padding-top:60px"><div class="tkf-empty">${tourL("판매 중인 투어가 아닙니다.", "This tour is not available.", "该行程暂不可预订。")}</div></div>`; return; }
+  const S = tourStateF(pid);
+  const ctx = tourCtxF(p);
+  const opts = tourVisibleOptionsF(p);
+  const optById = (id) => opts.find((o) => o.id === id);
+  if (S.optId && !optById(S.optId)) { S.optId = ""; S.qty = {}; }
+  const selOpt = optById(S.optId) || null;
+  const viewOpt = optById(S.viewOpt) || selOpt || opts[0];
+  const rerender = () => { const y = window.scrollY; renderTourDetail(app, pid); window.scrollTo(0, y); };
+  const letter = (o) => String.fromCharCode(65 + opts.indexOf(o));
+
+  /* 히어로 — A안: 티켓·숙소와 같은 풀와이드 배너 + 이미지 안 상품명(최대 2줄) + [Gallery] */
+  // 히어로 슬라이더 — 개발환경 숙소 히어로와 같은 형태. 히어로 1 + 갤러리 앞 4 = 최대 5장, 좌우 무한 반복(PO). 갤러리 버튼 없음(PO)
+  const slides = tourImgsF(p).map((m) => m.data_url); // PC 상세 이미지 최대 10장 · 1번 = 대표(PO 2026-10-01)
+  if (!(S.heroIdx >= 0 && S.heroIdx < slides.length)) S.heroIdx = 0;
+  const hero = `<div class="tr-herowrap"><div class="tr-hero2">
+      ${slides.length ? `<img class="js-tr-heroimg" src="${escapeHtml(slides[S.heroIdx])}" alt="" />` : `<div class="hero-placeholder"></div>`}
+      <div class="tr-hero2-ov"><div class="tr-hero2-in"><h1 class="tr-hero-name">${escapeHtml(tourTx(p, "name"))}</h1>
+        ${slides.length > 1 ? `<div class="tr-hero2-dots">${slides.map((_, k) => `<span class="${k === S.heroIdx ? "on" : ""}"></span>`).join("")}</div>` : ""}</div></div>
+      ${slides.length > 1 ? `<button type="button" class="tr-hero2-arrow left js-tr-hero" data-d="-1" aria-label="prev">‹</button><button type="button" class="tr-hero2-arrow right js-tr-hero" data-d="1" aria-label="next">›</button>` : ""}
+    </div></div>`;
+
+  /* Overview — 배지 3 + 공통 조건 + 개요(Show more) */
+  const langs = (p.guide_langs || []).map((c) => tl3(TOUR_LABELS_F.lang[c]) || c).join(" · ");
+  const badges = `<div class="tr-badges">
+      ${langs ? `<span class="tr-badge">${TR_ICON.globe}<span>${escapeHtml(langs)}</span></span>` : ""}
+      ${p.tour_type ? `<span class="tr-badge">${TR_ICON.users}<span>${escapeHtml(tl3(TOUR_LABELS_F.type[p.tour_type]) || p.tour_type)}</span></span>` : ""}
+      ${p.meeting_type ? `<span class="tr-badge">${TR_ICON.pin}<span>${escapeHtml(tl3(TOUR_LABELS_F.meet[p.meeting_type]) || p.meeting_type)}</span></span>` : ""}
+    </div>`;
+  const fcLine = tourFreeCancelLineF(p.free_cancel);
+  const conds = `<ul class="tr-conds">${fcLine ? `<li>${TR_ICON.shield}<span>${escapeHtml(fcLine)}</span></li>` : ""}<li>${TR_ICON.bolt}<span>${tourL("예약 즉시 확정", "Instant confirmation", "即时确认")}</span></li></ul>`;
+  const ov = tourTx(p.content, "overview"); const ovLong = ov.length > 260;
+  const overview = `<section id="tr-sec-overview" class="tkf-sec tr-sec-first"><div class="tr-ovcard"><div class="overview-item-label">Overview</div>${badges}${conds}
+      <div class="tr-ovtext ${ovLong && !S.ovMore ? "clamp" : ""}">${escapeHtml(ov).replace(/\n/g, "<br>")}</div>
+      ${ovLong ? `<button type="button" class="tr-more js-tr-ovmore">${S.ovMore ? tourL("접기", "Show less", "收起") : tourL("더보기", "Show more", "展开")}</button>` : ""}</div></section>`;
+
+  /* Options — 날짜(2달) → 옵션(1행씩, 가격 없음) → 수량 */
+  const dayAgg = {}; // ds → { st: ok | full }
+  opts.forEach((o) => ctx.sale[o.id].forEach((ds) => {
+    if (ds < ctx.minDate) return;
+    const s = tourDayStateF(p, o, ds, ctx); const a = dayAgg[ds] || (dayAgg[ds] = { ok: false });
+    if (s.ok) a.ok = true;
+  }));
+  Object.values(dayAgg).forEach((a) => { a.st = a.ok ? "ok" : "full"; }); // 판매일인데 모든 옵션 불가 → 예약마감(검정)
+  const saleDays = Object.keys(dayAgg).sort();
+  if (S.date && !(dayAgg[S.date] && dayAgg[S.date].ok)) { S.date = ""; S.optId = ""; S.qty = {}; }
+  const monthOf = (ds) => ds.slice(0, 7);
+  const addM = (ym, n) => { const [y, m] = ym.split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const firstOk = saleDays.find((d) => dayAgg[d].ok) || saleDays[0] || ctx.minDate;
+  if (!S.month) S.month = monthOf(S.date || firstOk);
+  const minM = monthOf(saleDays[0] || ctx.minDate), maxM = monthOf(saleDays[saleDays.length - 1] || ctx.minDate);
+  const wd = tourL("일월화수목금토", "SMTWTFS", "日一二三四五六").split("");
+  const monthHtml = (ym) => {
+    const [cy, cm] = ym.split("-").map(Number); const firstDow = new Date(cy, cm - 1, 1).getDay(), lastDay = new Date(cy, cm, 0).getDate();
+    let cells = wd.map((w) => `<span class="tr-cal-wd">${w}</span>`).join("") + "<span></span>".repeat(firstDow);
+    for (let dd = 1; dd <= lastDay; dd++) {
+      const ds = `${cy}-${String(cm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`; const a = dayAgg[ds];
+      const cls = a ? a.st : "off";
+      cells += `<button type="button" class="tr-cal-d ${cls} ${S.date === ds ? "sel" : ""}" ${a && a.ok ? `data-d="${ds}"` : "disabled"} title="${a ? escapeHtml(tl3(TOUR_ST_LABEL[a.st])) : ""}">${dd}${a ? "<i></i>" : ""}</button>`;
+    }
+    const title = uiState.lang === "ko" ? `${cy}년 ${cm}월` : new Date(cy, cm - 1, 1).toLocaleDateString(uiState.lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "long" });
+    return `<div class="tr-cal-m"><div class="tr-cal-mt">${title}</div><div class="tr-cal-grid">${cells}</div></div>`;
+  };
+  const cal = `<div class="tr-cal2">
+      <div class="tr-cal-lg"><span class="tr-lg ok">${tl3(TOUR_ST_LABEL.ok)}</span><span class="tr-lg full">${tl3(TOUR_ST_LABEL.full)}</span><span class="tr-hint">${tourL("이용일 전날까지 예약할 수 있습니다", "Book by the day before the tour", "最晚需提前1天预订")}</span></div>
+      <div class="tr-cal-wrap"><button type="button" class="tr-cal-arrow js-tr-mon" data-m="-1" ${S.month <= minM ? "disabled" : ""} aria-label="prev">‹</button>
+        <div class="tr-cal-months">${monthHtml(S.month)}${monthHtml(addM(S.month, 1))}</div>
+        <button type="button" class="tr-cal-arrow js-tr-mon" data-m="1" ${addM(S.month, 1) >= maxM ? "disabled" : ""} aria-label="next">›</button></div></div>`;
+  const chips = opts.map((o) => {
+    const s = S.date ? tourDayStateF(p, o, S.date, ctx) : null; const can = !!(s && s.ok);
+    const tag = !S.date ? "" : can ? "" : (s.st === "full" || s.st === "closed") ? `<em class="tr-st full">${tl3(TOUR_ST_LABEL.full)}</em>` : `<em class="tr-st none">${tourL("운영하지 않는 날", "Not available", "当日不运营")}</em>`;
+    return `<button type="button" class="tr-chip ${S.optId === o.id ? "sel" : ""} ${S.date && !can ? "na" : ""}" data-o="${escapeHtml(o.id)}" ${!S.date || !can ? "disabled" : ""}><b>${letter(o)}</b><span class="tr-chip-n">${escapeHtml(tourTx(o, "name"))}</span>${tag}</button>`;
+  }).join("");
+  let qtyHtml = "", total = 0, cnt = 0; const lines = [];
+  if (selOpt && S.date) {
+    const st = tourDayStateF(p, selOpt, S.date, ctx); const prices = tourDayPricesF(p, selOpt, S.date, ctx.rates);
+    const remain = st.max != null ? Math.max(0, st.max - st.heads) : null;
+    const curSum = Object.values(S.qty).reduce((a, b) => a + (b || 0), 0);
+    qtyHtml = prices.map(({ q, sell }) => { const n = S.qty[q.id] || 0; if (n && sell != null) { total += sell * n; cnt += n; lines.push({ q, sell, n }); }
+      return `<div class="tr-qrow ${n > 0 ? "on" : ""}"><span class="tr-qname">${escapeHtml(tourTx(q, "name") || "-")}</span><span class="tr-qprice">${sell == null ? "-" : formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn js-tr-q" data-q="${escapeHtml(q.id)}" data-d="-1" ${n <= 0 ? "disabled" : ""}>−</button><span>${n}</span><button type="button" class="tkf-pqbtn js-tr-q" data-q="${escapeHtml(q.id)}" data-d="1" ${(remain != null && curSum >= remain) || curSum >= 20 || sell == null ? "disabled" : ""}>+</button></span></div>`; }).join("");
+    if (remain != null && remain <= 5) qtyHtml += `<div class="tr-hint" style="margin-top:4px">${escapeHtml(tourL("이 날짜는 잔여 좌석이 얼마 남지 않았습니다.", "Only a few spots left for this date.", "该日期名额所剩不多。"))}</div>`;
+  }
+  const optBox = `<section id="tr-sec-options" class="tkf-sec">
+      <div class="tr-optbox">
+        <div class="tr-optbox-h"><h2 style="margin:0">${tourL("투어 날짜 및 옵션", "Tour Date & Option", "出行日期及套餐")}</h2><button type="button" class="tr-link js-tr-reset">${tourL("초기화", "Reset", "重置")}</button></div>
+        ${S.notice ? `<div class="tr-warn">${escapeHtml(S.notice)}</div>` : ""}
+        <div class="tr-step"><div class="tr-step-h"><span class="tr-stepn">1</span>${tourL("이용일 선택", "Select a date", "选择日期")}${S.date ? ` <strong class="tr-picked">${escapeHtml(S.date)}</strong>` : ""}</div>${saleDays.length ? cal : `<div class="tkf-empty">${tourL("예약 가능한 날짜가 없습니다.", "No dates available.", "暂无可预订日期。")}</div>`}</div>
+        <div class="tr-step"><div class="tr-step-h"><span class="tr-stepn">2</span>${tourL("옵션 선택", "Select an option", "选择套餐")}${!S.date ? ` <span class="tr-hint">${tourL("먼저 날짜를 선택하세요", "Select a date first", "请先选择日期")}</span>` : ""}</div><div class="tr-chips">${chips}</div></div>
+        <div class="tr-step"><div class="tr-step-h"><span class="tr-stepn">3</span>${tourL("수량 선택", "Select quantity", "选择数量")}${!selOpt ? ` <span class="tr-hint">${tourL("옵션을 선택하면 수량을 고를 수 있습니다", "Select an option first", "请先选择套餐")}</span>` : ""}</div>${qtyHtml}</div>
+        <div class="tr-optbox-f"><div class="tr-optbox-sum"><span class="tr-hint">${tourL("합계", "Total", "合计")}</span> <strong class="tr-total ${total > 0 ? "on" : ""}">${formatWon(total)}</strong></div><button type="button" class="btn-cta tr-book-sm js-tr-book" ${cnt ? "" : "disabled"}>${tourL("바로 예약", "Book now", "立即预订")}</button></div>
+      </div></section>`;
+
+  /* 가격 카드(우측 고정) */
+  const from = tourFromPriceF(p); const vt = selOpt ? tourTimesF(selOpt) : null;
+  const aside = `<aside class="tr-aside"><div class="tr-pcard">
+      ${selOpt && S.date ? `<div class="tr-pc-opt"><b class="tr-pc-l">${letter(selOpt)}</b> ${escapeHtml(tourTx(selOpt, "name"))}</div><div class="tr-pc-row">${escapeHtml(S.date)}${vt && vt.start ? ` · ${TR_ICON.clock} ${escapeHtml(tourRangeF(vt))}` : ""}</div>
+        ${tourFcDeadlineF(p.free_cancel, S.date) ? `<div class="tr-pc-fc">${TR_ICON.shield}<span>${escapeHtml(tourFcDeadlineF(p.free_cancel, S.date))}</span></div>` : ""}
+        ${lines.length ? lines.map((l) => `<div class="tr-pc-line"><span>${escapeHtml(tourTx(l.q, "name"))}</span><span>${formatWon(l.sell)} × ${l.n}</span></div>`).join("") : `<div class="tr-hint" style="margin:8px 0">${tourL("수량을 선택하세요", "Select quantity", "请选择数量")}</div>`}
+        <div class="tr-pc-total"><span>${tourL("총 금액", "Total", "总金额")}</span><strong class="${total > 0 ? "on" : ""}">${formatWon(total)}</strong></div>
+        <button type="button" class="btn-cta js-tr-book" style="width:100%" ${cnt ? "" : "disabled"}>${tourL("바로 예약", "Book now", "立即预订")}</button>`
+      : `<div class="tr-pc-from">${from != null ? `<span>${tourL("최저", "From", "起")}</span> <strong>${formatWon(from)}</strong>` : ""}</div>
+        ${fcLine ? `<div class="tr-pc-fc">${TR_ICON.shield}<span>${escapeHtml(fcLine)}</span></div>` : ""}
+        <button type="button" class="btn-cta js-tr-goopt" style="width:100%">${tourL("옵션 선택", "Select options", "选择套餐")}</button>`}
+    </div></aside>`;
+
+  /* Itinerary & Inclusions */
+  const it = viewOpt.itin; const vtt = tourTimesF(viewOpt); const nameOf = (s) => tourTx(s, "name");
+  const stopBody = (list) => list.map((s) => `<div class="tr-stop"><div class="tr-stop-h"><strong>${escapeHtml(tourStopTimeF(s))}</strong> ${escapeHtml(nameOf(s))}${tourStopCustomF(s) ? ` <span class="tr-cpick">${escapeHtml(tourL("고객 지정", "You choose", "自选地点"))}</span>` : ""}${s.map_url && !tourStopCustomF(s) ? ` <a href="${escapeHtml(s.map_url)}" target="_blank" rel="noopener" class="tr-link">${tourL("지도 보기", "Open map", "查看地图")} ↗</a>` : ""}</div>${tourTx(s, "detail") ? `<div class="tkf-detail-html tr-stop-d js-tr-lbgroup">${tourTx(s, "detail")}</div>` : ""}</div>`).join("");
+  const rows = [];
+  const deps = it.departures.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const arrs = it.arrivals.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const more = (n) => (n > 1 ? ` ${tourL(`외 ${n - 1}곳`, `+${n - 1} more`, `等${n}处`)}` : "");
+  if (deps.length) rows.push({ k: "dep", kind: "dep", time: `${deps[0].time}~`, title: `${tourL("출발", "Departure", "出发")} · ${nameOf(deps[0])}${more(deps.length)}`, body: stopBody(deps) + (tourTx(it, "notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "notice"))}</div>` : "") });
+  it.programs.forEach((g, i) => rows.push({ k: "p" + i, kind: "prg", time: `${g.time_from || ""}${g.time_to ? "–" + g.time_to : ""}`, title: tourTx(g, "name"),
+    body: `${g.stay_min !== "" && g.stay_min != null ? `<div class="tr-stay">${TR_ICON.clock} ${escapeHtml(tourL(`${g.stay_min}분 체류`, `${g.stay_min >= 60 ? `${Math.floor(g.stay_min / 60)} hr${g.stay_min % 60 ? " " + (g.stay_min % 60) + " min" : ""}` : g.stay_min + " min"} stay`, `停留${g.stay_min}分钟`))}</div>` : ""}${tourTx(g, "desc") ? `<div class="tr-desc">${escapeHtml(tourTx(g, "desc"))}</div>` : ""}${(g.images || []).length ? `<div class="tr-imgs">${g.images.map((m, k) => `<img src="${escapeHtml(m.data_url)}" alt="" class="js-tr-pimg" data-p="${i}" data-k="${k}" title="${tourL("크게 보기", "View larger", "查看大图")}">`).join("")}</div>` : ""}` }));
+  if (arrs.length) rows.push({ k: "arr", kind: "arr", time: tourStopCustomF(arrs[0]) ? "" : `${arrs[0].time}~`, title: `${tourL("도착", "Arrival", "抵达")} · ${nameOf(arrs[0])}${more(arrs.length)}`, body: stopBody(arrs) + (tourTx(it, "arr_notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "arr_notice"))}</div>` : "") });
+  const allOpen = rows.length && rows.every((r) => S.open[`${viewOpt.id}|${r.k}`]);
+  const tl = rows.map((r) => { const key = `${viewOpt.id}|${r.k}`; const open = !!S.open[key];
+    return `<div class="tr-tl ${r.kind} ${open ? "open" : ""}"><button type="button" class="tr-tl-h js-tr-row" data-k="${escapeHtml(key)}"><span class="tr-tl-dot"></span><span class="tr-tl-time">${escapeHtml(r.time)}</span><span class="tr-tl-title">${escapeHtml(r.title)}</span><span class="tr-tl-chev">${TR_ICON.chev}</span></button>${open ? `<div class="tr-tl-b">${r.body || ""}</div>` : ""}</div>`; }).join("");
+  const incList = (arr, kind, isMore) => { const all = (arr || []).filter((x) => x && (x.en || x.zh)); const shown = isMore ? all : all.slice(0, 3);
+    return `<ul class="tr-inc ${kind}">${shown.map((x) => `<li>${kind === "in" ? TR_ICON.check : TR_ICON.x}<span>${escapeHtml((uiState.lang === "zh" && x.zh) ? x.zh : (x.en || x.zh || ""))}</span></li>`).join("") || `<li class="tr-hint">-</li>`}</ul>${all.length > 3 ? `<button type="button" class="tr-more js-tr-incmore" data-k="${kind}">${isMore ? tourL("접기", "Show less", "收起") : tourL(`전체 보기 (${all.length})`, `Show all (${all.length})`, `查看全部 (${all.length})`)}</button>` : ""}`; };
+  const itinSec = `<section id="tr-sec-itin" class="tkf-sec">
+      <h2>${tourL("일정 및 포함사항", "Itinerary & Inclusions", "行程与费用包含")}</h2>
+      <div class="tr-otabs">${opts.map((o) => `<button type="button" class="tr-otab ${o.id === viewOpt.id ? "on" : ""}" data-o="${escapeHtml(o.id)}"><b>${letter(o)}</b> ${escapeHtml(tourTx(o, "name"))}</button>`).join("")}</div>
+      <div class="tr-itin">
+        <div class="tr-itin-l"><div class="tr-itin-bar"><span>${TR_ICON.clock} ${escapeHtml(tourRangeF(vtt))}</span>${rows.length ? `<button type="button" class="tr-link js-tr-all">${allOpen ? tourL("모두 접기", "Collapse all", "全部收起") : tourL("모두 펼치기", "Expand all", "全部展开")}</button>` : ""}</div>
+          <div class="tr-tlwrap">${tl || `<div class="tkf-empty">${tourL("일정 정보가 없습니다.", "No itinerary.", "暂无行程。")}</div>`}</div></div>
+        <div class="tr-itin-r"><div class="tr-inc-box"><h3>${tourL("포함", "Included", "费用包含")}</h3>${incList(viewOpt.included, "in", S.incMore)}</div>
+          <div class="tr-inc-box"><h3>${tourL("불포함", "Not included", "费用不含")}</h3>${incList(viewOpt.excluded, "ex", S.excMore)}</div></div>
+      </div></section>`;
+
+  /* Story · Guide · Policy — 높이 300px 접기/펼치기. Policy = 어드민 탭5와 같은 줄글(자동 문구 + 추가 정책) */
+  const fx = tourFcPartsF(p.free_cancel);
+  const polAuto = `<ul class="tr-pol">
+      ${fx ? `<li>${escapeHtml(tourL(`고객 변심: 이용일 ${fx.d}일 전 ${fx.hh}:00까지 전액 환불, 이후 환불 불가`, `Change of mind: full refund until ${fx.hh}:00, ${fx.d} day${fx.d > 1 ? "s" : ""} before the tour date. No refund after that.`, `个人原因：出行日前${fx.d}天${fx.hh}:00前全额退款，之后不予退款。`))}</li>` : ""}
+      <li>${escapeHtml(tourL("당사 사유 취소(운영 불가·기상 등): 시점과 무관하게 전액 환불", "Cancelled by us (operational reasons, weather, etc.): full refund regardless of timing.", "因运营原因取消（无法运营、天气等）：无论何时均全额退款。"))}</li></ul>`;
+  const fold = (key, html) => `<div class="tr-fold ${S.fold[key] ? "open" : ""}" data-fold="${key}"><div class="tr-fold-in">${html}</div><div class="tr-fold-fade"></div></div><button type="button" class="tr-more js-tr-fold" data-fold="${key}" hidden>${S.fold[key] ? tourL("접기", "Show less", "收起") : tourL("더보기", "Show more", "展开")}</button>`;
+  const story = tourTx(p.content, "story"), guide = tourTx(p.content, "guide"), pol = tourTx(p.content, "policy");
+  const rest = `
+      <section id="tr-sec-story" class="tkf-sec"><h2>Story</h2>${fold("story", `<div class="tkf-detail-html">${story || `<div class="tkf-empty">-</div>`}</div>`)}</section>
+      <section id="tr-sec-guide" class="tkf-sec"><h2>Guide</h2>${fold("guide", `<div class="tkf-detail-html">${guide || `<div class="tkf-empty">-</div>`}</div>`)}</section>
+      <section id="tr-sec-policy" class="tkf-sec"><h2>Policy</h2>${fold("policy", `${polAuto}<div class="tkf-detail-html">${pol || ""}</div>`)}</section>`;
+
+  const secs = [["overview", "Overview"], ["options", tourL("투어", "Tours", "行程")], ["itin", tourL("일정 및 포함사항", "Itinerary & Inclusions", "行程与包含")], ["story", "Story"], ["guide", "Guide"], ["policy", "Policy"]];
+  app.innerHTML = `${hero}
+    <nav class="place-nav tr-nav"><div class="place-nav-inner">${secs.map(([k, l], i) => `<button type="button" class="place-nav-btn ${i === 0 ? "active" : ""}" data-sec="${k}">${escapeHtml(l)}</button>`).join("")}</div></nav>
+    <div class="content-wrap"><div class="tr-layout"><div class="tr-main">${overview}${optBox}${itinSec}${rest}</div>${aside}</div></div>`;
+
+  /* 접힘 판정 — 내용이 300px 이하면 접지 않고 버튼 숨김. 이미지 로드 후 다시 판정 */
+  const measure = () => app.querySelectorAll(".tr-fold").forEach((f) => { const inner = f.querySelector(".tr-fold-in"); const long = inner.scrollHeight > TR_FOLD_H + 10; f.classList.toggle("short", !long); const b = app.querySelector(`.js-tr-fold[data-fold="${f.dataset.fold}"]`); if (b) b.hidden = !long; });
+  measure(); app.querySelectorAll(".tr-fold img").forEach((im) => { if (!im.complete) im.addEventListener("load", measure, { once: true }); });
+  trScrollSpy();
+  if (S.scrollOpt) { S.scrollOpt = false; requestAnimationFrame(() => document.getElementById("tr-sec-options")?.scrollIntoView({ block: "start" })); } // 검색 카드에서 진입(PO)
+
+  /* 이벤트 */
+  const go = (sec) => document.getElementById("tr-sec-" + sec)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  app.querySelectorAll(".place-nav-btn[data-sec]").forEach((b) => b.addEventListener("click", () => go(b.dataset.sec)));
+  app.querySelectorAll(".js-tr-hero").forEach((b) => b.addEventListener("click", () => {
+    S.heroIdx = (S.heroIdx + Number(b.dataset.d) + slides.length) % slides.length; // 무한 반복
+    const im = app.querySelector(".js-tr-heroimg"); if (im) im.src = slides[S.heroIdx];
+    app.querySelectorAll(".tr-hero2-dots span").forEach((dt, k) => dt.classList.toggle("on", k === S.heroIdx));
+  }));
+  app.querySelector(".js-tr-heroimg")?.addEventListener("click", () => trLightbox(slides, S.heroIdx));
+  app.querySelectorAll(".js-tr-pimg").forEach((im) => im.addEventListener("click", () => { const g = it.programs[Number(im.dataset.p)]; trLightbox((g.images || []).map((m) => m.data_url), Number(im.dataset.k)); }));
+  app.querySelectorAll(".js-tr-lbgroup").forEach((box) => { const urls = [...box.querySelectorAll("img")].map((x) => x.getAttribute("src")); box.querySelectorAll("img").forEach((x, k) => { x.style.cursor = "zoom-in"; x.addEventListener("click", () => trLightbox(urls, k)); }); });
+  app.querySelector(".js-tr-ovmore")?.addEventListener("click", () => { S.ovMore = !S.ovMore; rerender(); });
+  app.querySelectorAll(".js-tr-fold").forEach((b) => b.addEventListener("click", () => { S.fold[b.dataset.fold] = !S.fold[b.dataset.fold]; rerender(); }));
+  app.querySelectorAll(".js-tr-mon").forEach((b) => b.addEventListener("click", () => { S.month = addM(S.month, Number(b.dataset.m)); rerender(); }));
+  app.querySelectorAll(".tr-cal-d[data-d]").forEach((b) => b.addEventListener("click", () => {
+    const ds = b.dataset.d; S.notice = "";
+    if (S.optId) { const o = optById(S.optId); const s = o && tourDayStateF(p, o, ds, ctx); if (!s || !s.ok) { S.notice = tourL("선택한 옵션은 이 날짜에 예약할 수 없어 옵션과 수량을 초기화했습니다.", "The selected option is not available on this date, so the option and quantity were reset.", "所选套餐在该日期不可预订，已重置套餐和数量。"); S.optId = ""; S.qty = {}; } else S.qty = {}; }
+    S.date = ds; rerender();
+  }));
+  app.querySelectorAll(".tr-chip[data-o]").forEach((b) => b.addEventListener("click", () => { if (b.disabled) return; S.notice = ""; if (S.optId !== b.dataset.o) S.qty = {}; S.optId = b.dataset.o; S.viewOpt = b.dataset.o; rerender(); }));
+  app.querySelectorAll(".js-tr-q").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.q; S.qty[k] = Math.max(0, (S.qty[k] || 0) + Number(b.dataset.d)); rerender(); }));
+  app.querySelector(".js-tr-reset")?.addEventListener("click", () => { Object.assign(S, { date: "", optId: "", qty: {}, notice: "", month: "" }); rerender(); });
+  app.querySelector(".js-tr-goopt")?.addEventListener("click", () => go("options"));
+  app.querySelectorAll(".tr-otab").forEach((b) => b.addEventListener("click", () => { S.viewOpt = b.dataset.o; S.incMore = false; S.excMore = false; rerender(); }));
+  app.querySelectorAll(".js-tr-row").forEach((b) => b.addEventListener("click", () => { S.open[b.dataset.k] = !S.open[b.dataset.k]; rerender(); }));
+  app.querySelector(".js-tr-all")?.addEventListener("click", () => { rows.forEach((r) => { S.open[`${viewOpt.id}|${r.k}`] = !allOpen; }); rerender(); });
+  app.querySelectorAll(".js-tr-incmore").forEach((b) => b.addEventListener("click", () => { if (b.dataset.k === "in") S.incMore = !S.incMore; else S.excMore = !S.excMore; rerender(); }));
+  app.querySelectorAll(".js-tr-book").forEach((b) => b.addEventListener("click", () => {
+    if (!selOpt || !S.date || !cnt) return;
+    uiState.tourBooking = { product_id: p.id, option_id: selOpt.id, date: S.date, qty: lines.map((l) => ({ qty_type: l.q.id, name: tourTx(l.q, "name"), count: l.n, sell_price: l.sell })), total };
+    if (!requireLogin("#/tour/booking")) return; // 회원 전용(§9.2)
+    location.hash = "#/tour/booking";
+  }));
+}
+/* ─── 투어 예약·결제 (정책 §9.2 · §13.6-A/B · §13.7) — ② 예약 정보 입력 #/tour/booking → ③ 결제 #/tour/payment → 완료 #/tour/done ───
+ *  - 회원 전용. 예약자 1~5명(카드형 인라인 · 1번 = 회원 정보 자동 · 삭제 불가) · 출발지 셀렉트 + 정보 박스 · 선호 언어 · 요청사항 200자 · 약관(목업)
+ *  - 결제 직전 재확인(미노출·정원·예약 마감·가격 변동) → 예약 생성(high1_tour_orders_v1, status CONFIRMED · pay paid) + 확정 메일 목업 */
+const TOUR_MESSENGERS = [
+  { code: "WECHAT", label: "WeChat", kind: "phone" }, { code: "WHATSAPP", label: "WhatsApp", kind: "phone" },
+  { code: "LINE", label: "LINE", kind: "id" }, { code: "KAKAO", label: "KakaoTalk", kind: "id" },
+];
+const TOUR_BOOKER_MAX = 5;
+const TOUR_REQUEST_MAX = 200;
+function tourBlankBookerF() { return { lastName: "", firstName: "", nationality: "", email: "", phoneCc: "+82", phone: "", messenger: "", messengerId: "" }; }
+/** 예약 컨텍스트 재계산 — 상품·옵션 노출, 날짜 예약 가능, 정원, 현재 판매가 */
+function tourBookCtxF(b) {
+  if (!b) return null;
+  const p = loadTourProductsF().find((x) => x.id === b.product_id); if (!p || !tourProductVisibleF(p)) return { err: "product" };
+  const o = tourVisibleOptionsF(p).find((x) => x.id === b.option_id); if (!o) return { err: "option" };
+  const ctx = tourCtxF(p); const st = tourDayStateF(p, o, b.date, ctx);
+  if (!st.ok) return { err: "date", p, o };
+  const need = (b.qty || []).reduce((s, q) => s + (Number(q.count) || 0), 0);
+  if (st.max != null && st.heads + need > st.max) return { err: "full", p, o };
+  const prices = tourDayPricesF(p, o, b.date, ctx.rates);
+  const lines = (b.qty || []).map((q) => { const pr = prices.find((x) => x.q.id === q.qty_type); return pr ? { q: pr.q, count: q.count, sell: pr.sell, deposit: pr.base, margin: { t: pr.mt, v: Number(pr.mv) || 0 } } : null; }).filter(Boolean);
+  const total = lines.reduce((s, l) => s + (l.sell || 0) * l.count, 0);
+  return { p, o, st, lines, total, times: tourTimesF(o) };
+}
+function tourCtxErrMsgF(err) {
+  return { product: tourL("판매가 종료된 투어입니다.", "This tour is no longer available."), option: tourL("선택한 옵션을 더 이상 예약할 수 없습니다.", "The selected option is no longer available."),
+    date: tourL("선택한 날짜를 더 이상 예약할 수 없습니다(예약 마감 또는 판매 중지).", "The selected date is no longer available."), full: tourL("선택한 날짜의 남은 자리가 부족합니다.", "Not enough spots left on the selected date.") }[err] || tourL("예약할 수 없습니다.", "Unable to book.");
+}
+/** 요약 상자 — 숙소 예약 요약과 같은 틀 (PO 11-30): 사진 · 카테고리(보라) + 유형 · 상품명 · 옵션 · 일정 · 취소 · 요금 상세(VAT) · 총액 */
+function tourBookSummaryF(c, b) {
+  const img = tourThumbF(c.p);
+  const cat = loadTourCatsF().find((x) => x.id === c.p.category_id);
+  const fx = tourFcPartsF(c.p.free_cancel);
+  const dl = fx && b.date ? addCalendarDaysYmd(b.date, -fx.d) : "";
+  const fc = dl ? tourL(`${fmtYMDw(dl)} 00:00까지 무료 취소`, `Free cancellation until ${fmtYMDw(dl)} 00:00`, `${fmtYMDw(dl)} 00:00前可免费取消`) : "";
+  const letter = String.fromCharCode(65 + tourVisibleOptionsF(c.p).indexOf(c.o));
+  const pv = c.p.tour_type === "PRIVATE";
+  return `<div class="bk-summary">
+    ${img ? `<div class="bk-sum-img"><img src="${escapeHtml(img)}" alt=""></div>` : ""}
+    <div class="bk-sum-body">
+      <div class="d-ovl-row"><span class="d-ovl">${escapeHtml(cat ? tourL(cat.name_ko || cat.name_en, cat.name_en, cat.name_zh) : "")}</span><span class="rec-kind">${escapeHtml(pv ? tourL("프라이빗", "Private", "私人团") : tourL("조인", "Join-in", "拼团"))}</span></div>
+      <div class="bk-sum-prod">${escapeHtml(tourTx(c.p, "name"))}</div>
+      <div class="bk-sum-room"><b class="tr-pc-l">${letter}</b> ${escapeHtml(tourTx(c.o, "name"))}</div>
+      <dl class="bk-sum-dl">
+        <div><dt>${tourL("이용일", "Date", "日期")}</dt><dd>${escapeHtml(fmtYMDw(b.date))}</dd></div>
+        ${c.times.start ? `<div><dt>${tourL("운행", "Time", "时间")}</dt><dd>${escapeHtml(tourRangeF(c.times))}</dd></div>` : ""}
+        <div><dt>${tourL("인원", "Guests", "人数")}</dt><dd>${c.lines.map((l) => `${escapeHtml(tourTx(l.q, "name"))} × ${l.count}`).join("<br>")}</dd></div>
+      </dl>
+      ${fc ? `<div class="bk-cancel free">${escapeHtml(fc)}</div><p class="bk-sum-note">${escapeHtml(tourL("무료취소 마감 이후에는 환불되지 않습니다. 당사 사유(운영 불가·기상 등)로 취소되면 시점과 무관하게 전액 환불됩니다.", "No refund after that. If we cancel (operational reasons, weather, etc.), you get a full refund regardless of timing."))}</p>` : ""}
+      <div class="bk-price">
+        <div class="bk-price-h">${tourL("요금 상세", "Price details", "价格明细")}</div>
+        ${c.lines.map((l) => `<div class="bk-price-row"><span>${escapeHtml(tourTx(l.q, "name"))} ${formatWon(l.sell)} × ${l.count}</span><b>${formatWon(l.sell * l.count)}</b></div>`).join("")}
+        <div class="bk-price-row"><span>${tourL("부가세", "VAT", "增值税")}</span><b class="bk-vat">${tourL("포함", "Included", "已含")}</b></div>
+      </div>
+      <div class="bk-total"><span>${tourL("결제 금액", "Total", "总金额")}</span><strong>${formatWon(c.total)}</strong></div>
+    </div>
+  </div>`;
+}
+
+function tourStepsF(n) { // 숙소와 같은 단계 표시 (PO 11-30 · 2026-10-01 「Detail → Payment」 이름 유지 + 완료)
+  return bkStepsHtml(n, tourL, [tourL("예약 정보", "Detail", "填写信息"), tourL("결제", "Payment", "付款"), tourL("완료", "Done", "完成")]);
+}
+function tourTermsModalF(title) { // 숙소 약관 팝업과 같은 틀 (PO 11-30) · 원문 미확보 → 준비 중
+  const el = document.createElement("div"); el.className = "bk-terms-dim";
+  el.innerHTML = `<div class="bk-terms" role="dialog" aria-modal="true"><div class="bk-terms-h"><h3></h3><button type="button" class="bk-terms-x" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div><div class="bk-terms-b"></div></div>`;
+  el.querySelector("h3").textContent = title;
+  el.querySelector(".bk-terms-b").textContent = tourL("약관 전문은 준비 중입니다. (원문 미확보 · 프로토타입)", "The full terms are being prepared. (Prototype — original text not yet received)", "条款全文正在准备中。");
+  const close = () => { el.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest(".bk-terms-x")) close(); });
+  document.addEventListener("keydown", esc);
+  document.body.appendChild(el);
+}
+
+/* ② 예약 정보 입력 */
+function renderTourBooking(app) {
+  const b = uiState.tourBooking;
+  if (!b) { app.innerHTML = `<div class="bk-wrap"><div class="tkf-empty">${tourL("선택한 예약 정보가 없습니다.", "No booking in progress.")}</div></div>`; return; }
+  if (!requireLogin("#/tour/booking")) return;
+  const c = tourBookCtxF(b);
+  if (!c || c.err) { uiAlert(tourCtxErrMsgF(c && c.err)); location.hash = "#/tour/p/" + encodeURIComponent(b.product_id); return; }
+  window.scrollTo(0, 0); // 진입 시 맨 위부터 표시 — 입력 중 재렌더는 rerender()가 위치를 복원
+  const u = currentUser(); const prof = (u && loadProfile(u.email)) || null;
+  const f = b.form || (b.form = { bookers: [Object.assign(tourBlankBookerF(), {
+      lastName: (prof && prof.lastName) || "", firstName: (prof && prof.firstName) || "", nationality: (prof && prof.nationality) || "",
+      email: (prof && prof.email) || (u && u.email) || "", phoneCc: (prof && prof.phoneCc) || "+82", phone: (prof && prof.phone) || "" })],
+    pickup_id: "", lang: "", request: "", agree: { privacy: false, transfer: false, marketing: false }, errors: {} });
+  const deps = c.o.itin.departures.slice().sort((a, x) => String(a.time).localeCompare(String(x.time)));
+  const onlyCustom = deps.length === 1 && tourStopCustomF(deps[0]); // 고객 지정 1곳뿐 → 자동 선택 · 셀렉트 숨김
+  if (onlyCustom && !f.pickup_id) f.pickup_id = deps[0].id;
+  const pick = deps.find((s) => s.id === f.pickup_id);
+  const arrC = tourArrCustomF(c.o);
+  if (!f.pickup_custom || Array.isArray(f.pickup_custom)) f.pickup_custom = tourBlankPickupF();
+  if (!f.dropoff_custom) f.dropoff_custom = tourBlankDropoffF();
+  const natOpts = (v) => `<option value="">${tourL("선택", "Select", "请选择")}</option>` + NATIONALITIES.map((n) => `<option value="${escapeHtml(n)}" ${v === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
+  const ccOpts = (v) => PHONE_CCS.map((x) => `<option value="${escapeHtml(x)}" ${v === x ? "selected" : ""}>${escapeHtml(x)}</option>`).join("");
+  const E = f.errors || {};
+  const err = (k) => (E[k] ? `<div class="bk-err" style="margin-top:4px">${escapeHtml(E[k])}</div>` : "");
+  const bookerCard = (g, i) => tourBookerCardF(g, i, E); // 마이페이지 정보 수정과 공용
+  const langs = c.p.guide_langs || [];
+  const fcLine = tourFcDeadlineF(c.p.free_cancel, b.date);
+  const agreeAll = f.agree.privacy && f.agree.transfer && f.agree.marketing;
+  const canNext = f.agree.privacy && f.agree.transfer;
+  app.innerHTML = `<div class="bk-wrap trb-wrap">${tourStepsF(1)}
+    <div class="bk-grid">
+      <div class="bk-main">
+        <h2 class="bk-title">${tourL("예약 정보 입력", "Booking details", "填写预订信息")}</h2>
+        <div class="bk-note">${tourL("예약자는 연락 대상입니다(최대 5명). 참가 인원은 선택하신 수량으로 정해집니다. 안내 메일은 예약자 전원에게 발송됩니다.", "Bookers are contact persons (up to 5). The number of participants is the quantity you selected. Notices are emailed to all bookers.")}</div>
+        <h3 class="trb-h">${tourL("예약자 정보", "Booker information", "预订人信息")}</h3>
+        ${f.bookers.map(bookerCard).join("")}
+        ${f.bookers.length < TOUR_BOOKER_MAX ? `<button type="button" class="trb-add js-trb-add">+ ${tourL("예약자 추가", "Add booker", "添加预订人")} <span class="tr-hint">(${f.bookers.length}/${TOUR_BOOKER_MAX})</span></button>` : `<div class="tr-hint" style="margin:6px 0">${tourL("예약자는 최대 5명까지 등록할 수 있습니다.", "Up to 5 bookers.")}</div>`}
+        <h3 class="trb-h">${tourL("출발 정보", "Departure", "出发信息")}</h3>
+        ${onlyCustom ? "" : `<label class="bk-label">${tourL("픽업 / 미팅 지점", "Pickup / meeting point", "上车/集合地点")}${REQ}</label>
+        <select class="bk-input bk-select js-trf${E.pickup ? " bk-invalid" : ""}" data-k="pickup_id" data-rr="1"><option value="">${tourL("선택하세요", "Select", "请选择")}</option>${deps.map((s) => `<option value="${escapeHtml(s.id)}" ${f.pickup_id === s.id ? "selected" : ""}>${escapeHtml(tourStopTimeF(s))} · ${escapeHtml(tourTx(s, "name"))}</option>`).join("")}</select>${err("pickup")}`}
+        ${tourStopCustomF(pick) ? `<div class="trb-pickbox"><div class="trb-pick-t">${escapeHtml(tourTx(pick, "name"))}</div><div class="trb-pick-time">${TR_ICON.clock} ${tourL("출발 가능 시간", "Departure available", "可出发时间")} <strong>${escapeHtml(tourStopTimeF(pick))}</strong></div>${tourTx(pick, "detail") ? `<div class="tkf-detail-html trb-pick-d">${tourTx(pick, "detail")}</div>` : ""}</div>${tourPickupFormF(pick, f.pickup_custom, E.pickup_custom)}${tourTx(c.o.itin, "notice") ? `<div class="tr-note">${escapeHtml(tourTx(c.o.itin, "notice"))}</div>` : ""}` : pick ? `<div class="trb-pickbox"><div class="trb-pick-t">${escapeHtml(tourTx(pick, "name"))}</div><div class="trb-pick-time">${TR_ICON.clock} ${tourL("출발", "Departs", "出发")} <strong>${escapeHtml(pick.time)}</strong></div>${tourTx(pick, "detail") ? `<div class="tkf-detail-html trb-pick-d">${tourTx(pick, "detail")}</div>` : ""}${pick.map_url ? `<a href="${escapeHtml(pick.map_url)}" target="_blank" rel="noopener" class="tr-link">${tourL("구글지도에서 보기", "Open in Google Maps", "在谷歌地图中查看")} ↗</a>` : ""}${tourTx(c.o.itin, "notice") ? `<div class="tr-note">${escapeHtml(tourTx(c.o.itin, "notice"))}</div>` : ""}</div>` : ""}
+        ${arrC ? `<h3 class="trb-h">${tourL("도착 정보", "Drop-off", "下车信息")}</h3>${tourDropoffFormF(arrC, c.o.itin, f.dropoff_custom, E.dropoff_custom)}` : ""}
+        <h3 class="trb-h">${tourL("기타 정보", "Other information", "其他信息")}</h3>
+        <label class="bk-label">${tourL("선호 언어", "Preferred language", "偏好语言")}${REQ}</label>
+        <select class="bk-input bk-select js-trf${E.lang ? " bk-invalid" : ""}" data-k="lang"><option value="">${tourL("선택하세요", "Select", "请选择")}</option>${langs.map((cd) => `<option value="${cd}" ${f.lang === cd ? "selected" : ""}>${escapeHtml(tl3(TOUR_LABELS_F.lang[cd]) || cd)}</option>`).join("")}</select>${err("lang")}
+        <label class="bk-label">${tourL("요청사항", "Special requests", "特殊要求")}</label>
+        <textarea class="bk-input js-trf" data-k="request" rows="3" maxlength="${TOUR_REQUEST_MAX}" placeholder="${escapeHtml(tourL("가이드에게 전달할 내용을 적어 주세요.", "Anything the guide should know?"))}">${escapeHtml(f.request)}</textarea>
+        <div class="tr-hint" style="text-align:right"><span class="js-trf-cnt">${f.request.length}</span> / ${TOUR_REQUEST_MAX}</div>
+        <h3 class="trb-h">${tourL("약관 동의", "Terms", "条款")}</h3>
+        <label class="bk-agree trb-all"><input type="checkbox" class="js-tra-all" ${agreeAll ? "checked" : ""}> <strong>${tourL("모두 동의합니다", "I agree to all", "全部同意")}</strong></label>
+        ${[["privacy", tourL("[필수] 개인정보의 수집 및 이용에 동의합니다", "[Required] Collection and use of personal information")], ["transfer", tourL("[필수] 개인정보의 제3자 제공 및 국외이전에 동의합니다", "[Required] Provision to third parties and overseas transfer")], ["marketing", tourL("[선택] 마케팅 목적의 개인정보 수집 및 이용에 동의합니다", "[Optional] Use of personal information for marketing")]]
+          .map(([k, t]) => `<div class="trb-agree-row"><label class="bk-agree${E["agree." + k] ? " bk-invalid" : ""}" style="margin:8px 0 0"><input type="checkbox" class="js-tra" data-k="${k}" ${f.agree[k] ? "checked" : ""}> <span>${escapeHtml(t)}</span></label><button type="button" class="tr-link js-tra-view" data-t="${escapeHtml(t)}">${tourL("보기", "View", "查看")}</button></div>`).join("")}
+        <div class="trb-notice">${escapeHtml(tourL(`정보를 정확하게 입력해 주세요. 예약자 정보 · 출발지${tourArrCustomF(c.o) ? " · 도착지" : ""} · 선호 언어 · 요청사항은 ${fcLine ? fcLine.replace(" 무료 취소", "") : "무료취소 마감"}까지 마이페이지에서 수정할 수 있습니다.`, `Please check your details. You can edit bookers, pickup point, language and requests in My Page until the free-cancellation deadline.`))}</div>
+        <p class="bk-err" id="trb_err" style="${Object.keys(E).length ? "" : "display:none"}">${escapeHtml(tourL("빨간색으로 표시된 칸을 확인해 주세요.", "Please check the fields marked in red.", "请检查标红的项目。"))}</p>
+        <button type="button" class="d-btn-primary btn-m bk-btn js-trb-next">${tourL("결제하기", "Continue to payment", "下一步：付款")}</button>
+        <div class="bk-links"><a href="#/tour/p/${encodeURIComponent(b.product_id)}">${BK_IC.back} ${tourL("상세로 돌아가기", "Back to tour", "返回详情")}</a></div>
+      </div>
+      <aside class="bk-side">${tourBookSummaryF(c, b)}</aside>
+    </div>
+    ${bkMobileBarHtml({ total: c.total, ev: { cancelFree: true } }, tourL("결제하기", "Continue", "下一步"), tourL)}
+  </div>`;
+  const rerender = () => { const y = window.scrollY; renderTourBooking(app); window.scrollTo(0, y); };
+  // 고친 칸은 빨간 테두리 해제 (숙소와 같음 · 다시 그려도 남지 않게 오류 기록도 지움)
+  const clr = (el, key) => { if (f.errors) delete f.errors[key]; el.classList.remove("bk-invalid"); };
+  app.querySelectorAll(".js-trb").forEach((el) => { const h = () => { f.bookers[Number(el.dataset.i)][el.dataset.k] = el.value; clr(el, `b${el.dataset.i}.${el.dataset.k}`); if (el.dataset.rr && el.dataset.k === "messenger") { f.bookers[Number(el.dataset.i)].messengerId = ""; rerender(); } }; el.addEventListener(el.tagName === "SELECT" ? "change" : "input", h); });
+  app.querySelectorAll(".js-trf").forEach((el) => { const h = () => { f[el.dataset.k] = el.value; clr(el, el.dataset.k === "pickup_id" ? "pickup" : el.dataset.k); if (el.dataset.k === "request") { const cEl = app.querySelector(".js-trf-cnt"); if (cEl) cEl.textContent = el.value.length; } if (el.dataset.rr) rerender(); }; el.addEventListener(el.tagName === "SELECT" ? "change" : "input", h); });
+  app.querySelector(".js-trb-add")?.addEventListener("click", () => { if (f.bookers.length < TOUR_BOOKER_MAX) f.bookers.push(tourBlankBookerF()); rerender(); });
+  tourWireCustomF(app, f.pickup_custom, f.dropoff_custom, rerender);
+  app.querySelectorAll(".js-trb-del").forEach((b2) => b2.addEventListener("click", () => { f.bookers.splice(Number(b2.dataset.i), 1); f.errors = {}; rerender(); }));
+  app.querySelector(".js-tra-all")?.addEventListener("change", (e) => { const v = e.target.checked; f.agree = { privacy: v, transfer: v, marketing: v }; if (f.errors && v) { delete f.errors["agree.privacy"]; delete f.errors["agree.transfer"]; } rerender(); });
+  app.querySelectorAll(".js-tra").forEach((cb) => cb.addEventListener("change", () => { f.agree[cb.dataset.k] = cb.checked; if (f.errors) delete f.errors["agree." + cb.dataset.k]; rerender(); }));
+  app.querySelectorAll(".js-tra-view").forEach((v) => v.addEventListener("click", () => tourTermsModalF(v.dataset.t)));
+  app.querySelector("[data-mbar-go]")?.addEventListener("click", () => app.querySelector(".js-trb-next").click());
+  // 입력 검사 — 숙소와 같은 규칙(PO 11-30): 틀린 칸 빨간 테두리 · 버튼은 필수를 다 채우기 전 회색(눌림)
+  const tourErrs = () => {
+    const e = tourValidateBookersF(f.bookers);
+    if (!f.pickup_id) e.pickup = tourL("픽업 / 미팅 지점을 선택하세요.", "Select a pickup point.");
+    if (f.pickup_id) Object.assign(e, tourValidateCustomF(pick, arrC, f.pickup_custom, f.dropoff_custom));
+    if (!f.lang) e.lang = tourL("선호 언어를 선택하세요.", "Select a language.");
+    if (!f.agree.privacy) e["agree.privacy"] = 1;
+    if (!f.agree.transfer) e["agree.transfer"] = 1;
+    return e;
+  };
+  bkWireReady(app, ".js-trb-next", () => !Object.keys(tourErrs()).length);
+  app.querySelector(".js-trb-next")?.addEventListener("click", () => {
+    const e = tourErrs();
+    f.errors = e;
+    if (Object.keys(e).length) { rerender(); (app.querySelector(".bk-invalid") || app.querySelector(".bk-err"))?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    location.hash = "#/tour/payment";
+  });
+}
+
+/* ③ 결제 (목업) — 숙소 결제 화면과 같은 틀 (PO 11-30): 필수 * · 결제 승인 동의 · 틀린 칸 빨간 테두리 · 버튼 회색→보라 · 휴대폰 하단 바 */
+function renderTourPayment(app) {
+  const b = uiState.tourBooking;
+  if (!b || !b.form) { location.hash = b ? "#/tour/booking" : "#/"; return; }
+  if (!requireLogin("#/tour/payment")) return;
+  const c = tourBookCtxF(b);
+  if (!c || c.err) { uiAlert(tourCtxErrMsgF(c && c.err)); location.hash = "#/tour/p/" + encodeURIComponent(b.product_id); return; }
+  window.scrollTo(0, 0);
+  const g0 = b.form.bookers[0];
+  app.innerHTML = `<div class="bk-wrap">${tourStepsF(2)}
+    <div class="bk-grid">
+      <div class="bk-main">
+        <h2 class="bk-title">${tourL("결제", "Payment", "付款")}</h2>
+        <div class="bk-note">${tourL("프로토타입입니다. 실제로 결제되지 않습니다 (PG 목업).", "Prototype only — no real charge (PG mock).")}</div>
+        <label class="bk-label">${tourL("카드 번호", "Card number", "卡号")}${REQ}</label><input id="tp_card" class="bk-input" inputmode="numeric" placeholder="0000 0000 0000 0000" maxlength="19">
+        <div class="bk-row2"><div><label class="bk-label">${tourL("유효기간", "Expiry", "有效期")}${REQ}</label><input id="tp_exp" class="bk-input" placeholder="MM/YY" maxlength="5"></div><div><label class="bk-label">CVC${REQ}</label><input id="tp_cvc" class="bk-input" inputmode="numeric" placeholder="000" maxlength="4"></div></div>
+        <label class="bk-label">${tourL("카드 소유자명", "Cardholder name", "持卡人姓名")}${REQ}</label><input id="tp_name" class="bk-input" value="${escapeHtml(`${g0.firstName} ${g0.lastName}`.trim().toUpperCase())}">
+        <label class="bk-agree"><input type="checkbox" id="tp_agree"> <span>${tourL(`아래 표시된 총액의 결제를 승인하며, 이 예약에 ${bkTermLink("txn", "거래 안내")}가 적용됨을 이해합니다.`, `I authorize payment of the total amount shown below and understand my booking is subject to the ${bkTermLink("txn", "transaction notice")}.`)}</span></label>
+        <p class="bk-err" id="tp_err" style="display:none"></p>
+        <button type="button" id="tp_pay" class="d-btn-primary btn-m bk-btn">${tourL("결제하기", "Pay", "付款")} ${formatWon(c.total)}</button>
+        <div class="bk-links"><a href="#/tour/booking">${BK_IC.back} ${tourL("예약 정보로", "Back to details", "返回填写信息")}</a></div>
+      </div>
+      <aside class="bk-side">${tourBookSummaryF(c, b)}</aside>
+    </div>
+    ${bkMobileBarHtml({ total: c.total, ev: { cancelFree: true } }, tourL("결제하기", "Pay", "付款"), tourL)}
+  </div>`;
+  app.querySelector("[data-mbar-go]")?.addEventListener("click", () => app.querySelector("#tp_pay").click());
+  bkWireTerms(app);
+  // 카드 입력 보조 — 4자리 띄어쓰기 · MM/YY 자동 슬래시(모바일과 동일)
+  app.querySelector("#tp_card").addEventListener("input", (e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 16); e.target.value = d.replace(/(\d{4})(?=\d)/g, "$1 "); });
+  app.querySelector("#tp_exp").addEventListener("input", (e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 4); e.target.value = d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; });
+  const v = (id) => (app.querySelector(id).value || "").trim();
+  // 카드 정보 검사(모바일과 같은 규칙 · 2026-10-13 대조검토 A-3): 번호 15~16자리 · MM/YY(지난 달 불가) · CVC 3~4 · 소유자명 영문
+  const cardBad = () => {
+    const bad = [];
+    const card = v("#tp_card").replace(/\s/g, ""); const m = /^(\d{2})\/(\d{2})$/.exec(v("#tp_exp"));
+    const expOk = !!m && Number(m[1]) >= 1 && Number(m[1]) <= 12 && (2000 + Number(m[2])) * 100 + Number(m[1]) >= Number(todayKstYmd().slice(0, 7).replace("-", ""));
+    if (!/^\d{15,16}$/.test(card)) bad.push(["tp_card", tourL("카드 번호 15~16자리를 입력하세요.", "Enter a 15–16 digit card number.")]);
+    if (!expOk) bad.push(["tp_exp", tourL("유효기간을 MM/YY로 입력하세요(지난 달 불가).", "Enter a valid expiry (MM/YY).")]);
+    if (!/^\d{3,4}$/.test(v("#tp_cvc"))) bad.push(["tp_cvc", tourL("CVC 3~4자리를 입력하세요.", "Enter a 3–4 digit CVC.")]);
+    if (!/^[A-Za-z][A-Za-z\s'-]*$/.test(v("#tp_name"))) bad.push(["tp_name", tourL("카드 소유자명을 영문으로 입력하세요.", "Enter the cardholder name in English.")]);
+    if (!app.querySelector("#tp_agree").checked) bad.push(["tp_agree", tourL("결제 승인에 동의해 주세요.", "Please authorize the payment to continue.")]);
+    return bad;
+  };
+  bkWireReady(app, "#tp_pay", () => !cardBad().length);
+  app.querySelector("#tp_pay").addEventListener("click", () => {
+    if (bkShowInvalid(app, cardBad(), "#tp_err", tourL)) return;
+    const c2 = tourBookCtxF(b); // 결제 직전 재확인
+    if (!c2 || c2.err) { uiAlert(tourCtxErrMsgF(c2 && c2.err)); location.hash = "#/tour/p/" + encodeURIComponent(b.product_id); return; }
+    if (c2.total !== c.total) { uiAlert(tourL(`판매가가 변경되어 결제금액이 ${formatWon(c2.total)}으로 바뀌었습니다. 다시 확인해 주세요.`, `The price has changed to ${formatWon(c2.total)}. Please review.`)); renderTourPayment(app); return; }
+    showLoadingOverlay(tourL("결제 처리 중…", "Processing…", "付款处理中…"));
+    setTimeout(() => { hideLoadingOverlay(); uiState.tourLastOrder = createTourOrderF(b, c2); uiState.tourBooking = null; uiState.tour = null; location.hash = "#/tour/done"; }, 700);
+  });
+}
+
+/** 예약 생성 — 정책 §9.1 예약번호 TR-YYYYMMDD-NNNNN · 결제 즉시 확정(§9.4) · 확정 메일 목업(§9.6 ②) */
+function createTourOrderF(b, c) {
+  const all = loadTourOrdersF(); const ymd = todayKstYmd().replace(/-/g, "");
+  const seq = all.filter((o) => String(o.id).startsWith(`TR-${ymd}-`)).length + 1;
+  const f = b.form; const now = new Date().toISOString();
+  const bookers = f.bookers.map((g) => ({ last_name: g.lastName.trim().toUpperCase(), first_name: g.firstName.trim().toUpperCase(), nationality: g.nationality, email: g.email.trim(), phone: `${g.phoneCc} ${String(g.phone).replace(/[\s-]/g, "")}`, messenger: g.messenger ? { type: g.messenger, id: String(g.messengerId).trim() } : null }));
+  const order = { id: `TR-${ymd}-${String(seq).padStart(5, "0")}`, product_id: c.p.id, option_id: c.o.id, date: b.date, status: "CONFIRMED", pay_status: "paid", pay_method: "CARD(mock)",
+    qty: c.lines.map((l) => ({ qty_type: l.q.id, count: l.count, sell_price: l.sell, deposit: l.deposit, margin: l.margin })), total: c.total, lang: f.lang, pickup_id: f.pickup_id,
+    ...(tourStopCustomF(c.o.itin.departures.find((s) => s.id === f.pickup_id)) ? { pickup_custom: tourCleanPickupF(f.pickup_custom) } : {}),
+    ...(tourArrCustomF(c.o) ? { dropoff_custom: tourCleanDropoffF(f.dropoff_custom) } : {}), request: f.request.trim(),
+    bookers, member_email: (currentUser() || {}).email || bookers[0].email, marketing_agree: !!f.agree.marketing,
+    mails: [{ type: "CONFIRMED", to: bookers.map((x) => x.email), at: now }], history: [], created_at: now };
+  all.push(order); localStorage.setItem(STORAGE_TOUR_ORDERS_F, JSON.stringify(all));
+  return order;
+}
+/* 예약 완료 — 숙소 완료 화면과 같은 틀 (PO 11-30) */
+function renderTourDone(app) {
+  const o = uiState.tourLastOrder;
+  if (!o) { location.hash = "#/"; return; }
+  const p = loadTourProductsF().find((x) => x.id === o.product_id); const op = p && (p.options || []).find((x) => x.id === o.option_id);
+  const pick = op && op.itin.departures.find((s) => s.id === o.pickup_id);
+  const qn = (id) => { const q = op && op.qty_types.find((x) => x.id === id); return q ? tourTx(q, "name") : id; };
+  window.scrollTo(0, 0);
+  const row = (k, v) => `<div><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`;
+  app.innerHTML = `<div class="bk-wrap bk-done">
+    ${tourStepsF(3)}
+    <div class="bk-done-card ok">
+      <div class="bk-done-ic">${BK_IC.check}</div>
+      <h2>${tourL("예약이 확정되었습니다", "Your booking is confirmed", "预订已确认")}</h2>
+      <span class="bk-badge ok">${tourL("예약 확정", "Confirmed", "已确认")}</span>
+      <div class="bk-done-code"><span>${tourL("예약번호", "Booking No.", "预订号")}</span><strong>${escapeHtml(o.id)}</strong></div>
+      <p class="bk-done-note">${escapeHtml(tourL(`예약 확정 메일을 예약자 ${o.bookers.length}명에게 발송했습니다.`, `A confirmation email was sent to ${o.bookers.length} booker(s).`, `确认邮件已发送给 ${o.bookers.length} 位预订人。`))}</p>
+    </div>
+    <dl class="bk-sum-dl bk-done-dl">
+      ${row(tourL("투어", "Tour", "行程"), `${escapeHtml(p ? tourTx(p, "name") : "")}<br><span class="sub">${escapeHtml(op ? tourTx(op, "name") : "")}</span>`)}
+      ${row(tourL("이용일", "Date", "日期"), `${escapeHtml(fmtYMDw(o.date))}${op && tourTimesF(op).start ? `<br><span class="sub">${escapeHtml(tourRangeF(tourTimesF(op)))}</span>` : ""}`)}
+      ${row(tourL("출발지", "Pickup", "出发地点"), tourPickupHtmlF(o, pick))}
+      ${o.dropoff_custom ? row(tourL("도착지", "Drop-off", "下车地点"), `${escapeHtml(tourDropoffTextF(o, pick))}<br><span class="sub">${escapeHtml(tourL("고객 지정 장소", "Your chosen location", "您指定的地点"))}</span>`) : ""}
+      ${row(tourL("인원", "Guests", "人数"), o.qty.map((q) => `${escapeHtml(qn(q.qty_type))} × ${q.count}`).join("<br>"))}
+      ${row(tourL("선호 언어", "Language", "语言"), escapeHtml(tl3(TOUR_LABELS_F.lang[o.lang]) || o.lang))}
+      ${row(tourL("예약자", "Bookers", "预订人"), o.bookers.map((g) => escapeHtml(`${g.first_name} ${g.last_name}`)).join("<br>"))}
+      ${row(tourL("결제 금액", "Paid", "已付"), `<strong>${formatWon(o.total)}</strong>`)}
+    </dl>
+    <div class="bk-done-actions">
+      <a href="#/mypage" class="d-btn-primary btn-m">${tourL("예약 확인", "View booking", "查看预订")}</a>
+      <a href="#/" class="d-btn-outline btn-m">${tourL("홈으로", "Home", "首页")}</a>
+    </div>
+  </div>`;
+}
+
+/* ─── 예약자 카드 · 검증 (예약 정보 입력 · 마이페이지 정보 수정 공용) ─── */
+function tourBookerCardF(g, i, E) {
+  E = E || {};
+  const err = (k) => (E[k] ? `<div class="bk-err" style="margin-top:4px">${escapeHtml(E[k])}</div>` : "");
+  const natOpts = (v) => `<option value="">${tourL("선택", "Select", "请选择")}</option>` + NATIONALITIES.map((n) => `<option value="${escapeHtml(n)}" ${v === n ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
+  const ccOpts = (v) => PHONE_CCS.map((x) => `<option value="${escapeHtml(x)}" ${v === x ? "selected" : ""}>${escapeHtml(x)}</option>`).join("");
+  const m = TOUR_MESSENGERS.find((x) => x.code === g.messenger);
+  return `<div class="trb-card">
+      <div class="trb-card-h"><strong>${tourL(`예약자 ${i + 1}`, `Booker ${i + 1}`, `预订人 ${i + 1}`)}</strong>${i === 0 ? `<span class="trb-rep">${tourL("대표 · 회원 정보", "Main contact · from your account", "主要联系人")}</span>` : `<button type="button" class="tr-link js-trb-del" data-i="${i}">${tourL("삭제", "Remove", "删除")}</button>`}</div>
+      <div class="bk-row2">
+        <div><label class="bk-label">${tourL("영문 이름 (First)", "First name", "名（英文）")}${REQ}</label><input class="bk-input js-trb${E[`b${i}.firstName`] ? " bk-invalid" : ""}" data-i="${i}" data-k="firstName" value="${escapeHtml(g.firstName)}" placeholder="GILDONG">${err(`b${i}.firstName`)}</div>
+        <div><label class="bk-label">${tourL("영문 성 (Last)", "Last name", "姓（英文）")}${REQ}</label><input class="bk-input js-trb${E[`b${i}.lastName`] ? " bk-invalid" : ""}" data-i="${i}" data-k="lastName" value="${escapeHtml(g.lastName)}" placeholder="HONG">${err(`b${i}.lastName`)}</div>
+      </div>
+      <div class="bk-row2">
+        <div><label class="bk-label">${tourL("국적", "Nationality", "国籍")}${REQ}</label><select class="bk-input bk-select js-trb${E[`b${i}.nationality`] ? " bk-invalid" : ""}" data-i="${i}" data-k="nationality">${natOpts(g.nationality)}</select>${err(`b${i}.nationality`)}</div>
+        <div><label class="bk-label">${tourL("이메일", "Email", "邮箱")}${REQ}</label><input class="bk-input js-trb${E[`b${i}.email`] ? " bk-invalid" : ""}" data-i="${i}" data-k="email" value="${escapeHtml(g.email)}" placeholder="name@example.com">${err(`b${i}.email`)}</div>
+      </div>
+      <label class="bk-label">${tourL("연락처", "Phone", "电话")}${REQ}</label>
+      <div class="bk-phone"><select class="bk-input bk-select bk-cc js-trb" data-i="${i}" data-k="phoneCc">${ccOpts(g.phoneCc)}</select><input class="bk-input js-trb${E[`b${i}.phone`] ? " bk-invalid" : ""}" data-i="${i}" data-k="phone" value="${escapeHtml(g.phone)}" inputmode="tel" placeholder="1012345678"></div>${err(`b${i}.phone`)}
+      <div class="bk-row2">
+        <div><label class="bk-label">${tourL("메신저 앱", "Messenger app", "即时通讯")}</label><select class="bk-input bk-select js-trb" data-i="${i}" data-k="messenger" data-rr="1"><option value="">${tourL("선택 안 함", "None", "不选择")}</option>${TOUR_MESSENGERS.map((x) => `<option value="${x.code}" ${g.messenger === x.code ? "selected" : ""}>${x.label}</option>`).join("")}</select></div>
+        <div>${m ? `<label class="bk-label">${m.kind === "phone" ? tourL(`${m.label} 전화번호`, `${m.label} phone number`) : tourL(`${m.label} 아이디`, `${m.label} ID`)}${REQ}</label><input class="bk-input js-trb${E[`b${i}.messengerId`] ? " bk-invalid" : ""}" data-i="${i}" data-k="messengerId" value="${escapeHtml(g.messengerId)}" placeholder="${m.kind === "phone" ? "+82 1012345678" : "my_id"}">${err(`b${i}.messengerId`)}` : ""}</div>
+      </div>
+      <div class="trb-msg">${escapeHtml(tourL("현장 가이드가 연락할 수 있도록 메신저 정보를 입력해 주세요.", "Please enter your messenger info so the on-site guide can contact you.", "请填写即时通讯信息，以便现场导游联系您。"))}</div>
+    </div>`;
+}
+function tourValidateBookersF(bookers) {
+  const e = {}; const emailOk = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || "").trim()); const en = /^[A-Za-z][A-Za-z\s'-]*$/;
+  bookers.forEach((g, i) => {
+    if (!en.test(String(g.firstName || "").trim())) e[`b${i}.firstName`] = tourL("영문으로 입력하세요.", "Enter in English letters.");
+    if (!en.test(String(g.lastName || "").trim())) e[`b${i}.lastName`] = tourL("영문으로 입력하세요.", "Enter in English letters.");
+    if (!g.nationality) e[`b${i}.nationality`] = tourL("국적을 선택하세요.", "Select nationality.");
+    if (!emailOk(g.email)) e[`b${i}.email`] = tourL("이메일 형식을 확인하세요.", "Check the email format.");
+    if (!/^\d{6,15}$/.test(String(g.phone || "").replace(/[\s-]/g, ""))) e[`b${i}.phone`] = tourL("숫자만 6~15자리로 입력하세요.", "Enter 6–15 digits.");
+    if (g.messenger && !String(g.messengerId || "").trim()) e[`b${i}.messengerId`] = tourL("메신저 정보를 입력하세요.", "Enter messenger info.");
+  });
+  return e;
+}
+/** 저장된 예약자(bookers) ↔ 입력 폼 값 변환 */
+function tourBookerToFormF(b) {
+  const ph = String(b.phone || ""); const sp = ph.indexOf(" ");
+  return { lastName: b.last_name || "", firstName: b.first_name || "", nationality: b.nationality || "", email: b.email || "", phoneCc: sp > 0 ? ph.slice(0, sp) : "+82", phone: sp > 0 ? ph.slice(sp + 1) : ph, messenger: (b.messenger && b.messenger.type) || "", messengerId: (b.messenger && b.messenger.id) || "" };
+}
+function tourFormToBookerF(g) {
+  return { last_name: String(g.lastName).trim().toUpperCase(), first_name: String(g.firstName).trim().toUpperCase(), nationality: g.nationality, email: String(g.email).trim(), phone: `${g.phoneCc} ${String(g.phone).replace(/[\s-]/g, "")}`, messenger: g.messenger ? { type: g.messenger, id: String(g.messengerId).trim() } : null };
+}
+
+/* ─── 마이페이지 — 투어 예약 (티켓 예약내역과 같은 구성 · 정책 §9.7 셀프 수정 · §11 취소) ─── */
+const TOUR_ST_MY = { CONFIRMED: ["확정", "Confirmed", "已确认", "ok"], PARTIAL: ["부분취소", "Partly cancelled", "部分取消", "part"], CANCELLED: ["취소완료", "Cancelled", "已取消", "cx"], TRANSFERRED: ["변경됨(이관)", "Transferred", "已变更", "cx"] };
+/** 마이페이지 투어 예약 = 데모 예약 + 본인 예약 — 숙소·티켓 마이페이지와 같은 규칙(2026-10-13 PO: 어드민 데모 예약이 프런트에 안 보이던 문제) */
+/** 이력 전·후 값 → 표시 문자열(어드민 처리 이력에 그대로 표시 · 2026-10-13 대조검토 A-1) */
+function tourHistTextF(o) {
+  const lab = { bookers: "예약자", pickup_id: "출발지", pickup_custom: "출발 장소", dropoff_custom: "도착 장소", lang: "선호 언어", request: "요청사항" };
+  const val = (k, v) => v == null ? "-" : k === "bookers" ? (v || []).map((g) => `${g.first_name} ${g.last_name}`).join(", ") : k === "pickup_custom" ? `${v.time || ""} ${v.place || ""}`.trim() : k === "dropoff_custom" ? (v.same ? "출발 장소와 동일" : v.place || "-") : String(v);
+  return Object.keys(o).map((k) => `${lab[k] || k}: ${val(k, o[k])}`).join(" / ") || "-";
+}
+/** 투어 형태 배지 — 조인 / 프라이빗 (마이페이지 목록·상세 · PO 2026-10-13) */
+function tourTypeBadgeF(p) { const pv = p && p.tour_type === "PRIVATE"; return `<span class="tr-ttype ${pv ? "pv" : "jn"}">${escapeHtml(pv ? tourL("프라이빗", "Private", "私人团") : tourL("조인", "Join-in", "拼团"))}</span>`; }
+function tourMyOrdersF(email) { return loadTourOrdersF().filter((o) => o.demo || (o.member_email || "") === email); }
+function tourOrderCtxF(o) {
+  const p = loadTourProductsF().find((x) => x.id === o.product_id); const op = p && (p.options || []).find((x) => x.id === o.option_id);
+  return { p, op, pick: op && op.itin.departures.find((s) => s.id === o.pickup_id), qn: (id) => { const q = op && op.qty_types.find((x) => x.id === id); return q ? tourTx(q, "name") : id; } };
+}
+/** 수정·취소 가능 여부 — 무료취소 마감(이용일 00:00 − N일) 전 · 확정/부분취소 상태 (§9.7 · §11.1) */
+function tourCanSelfF(o, p) {
+  if (!p || !["CONFIRMED", "PARTIAL"].includes(o.status)) return false;
+  const x = tourFcPartsF(p.free_cancel); if (!x) return false;
+  return todayKstYmd() < addCalendarDaysYmd(o.date, -x.d);
+}
+function tourHeadsF(o) { return (o.qty || []).reduce((s, q) => s + (Number(q.count) || 0), 0); }
+/** 일정표 보기(모달) — 예약한 옵션의 일정(모두 펼침) + 포함/불포함 */
+function openTourItinModalF(o) {
+  const { p, op } = tourOrderCtxF(o); if (!op) return;
+  const it = op.itin; const nm = (s) => tourTx(s, "name");
+  const stops = (list, lbl, cls) => list.length ? `<div class="trm-row ${cls}"><div class="trm-time">${tourStopCustomF(list[0]) && cls === "arr" ? "" : escapeHtml(list.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)))[0].time) + "~"}</div><div class="trm-b"><div class="trm-t">${lbl}</div>${list.slice().sort((a, b) => String(a.time).localeCompare(String(b.time))).map((s) => `<div class="tr-stop"><div class="tr-stop-h"><strong>${escapeHtml(tourStopTimeF(s))}</strong> ${escapeHtml(nm(s))}${s.id === o.pickup_id ? ` <span class="trm-mine">${tourL("내 출발지", "Your pickup", "您的出发点")}</span>` : ""}${tourStopCustomF(s) && s.id === o.pickup_id ? `<div class="trm-cpick">${tourPickupHtmlF(o, s)}</div>` : ""}${tourStopCustomF(s) && cls === "arr" && o.dropoff_custom ? ` <span class="trm-mine">${tourL("내 도착지", "Your drop-off", "您的下车点")}</span><div class="trm-cpick">${escapeHtml(tourDropoffTextF(o, op.itin.departures.find((d) => d.id === o.pickup_id)))}</div>` : ""}${s.map_url && !tourStopCustomF(s) ? ` <a href="${escapeHtml(s.map_url)}" target="_blank" rel="noopener" class="tr-link">${tourL("지도 보기", "Open map", "查看地图")} ↗</a>` : ""}</div>${tourTx(s, "detail") ? `<div class="tkf-detail-html tr-stop-d">${tourTx(s, "detail")}</div>` : ""}</div>`).join("")}</div></div>` : "";
+  const progs = it.programs.map((g) => `<div class="trm-row prg"><div class="trm-time">${escapeHtml(g.time_from || "")}${g.time_to ? "–" + escapeHtml(g.time_to) : ""}</div><div class="trm-b"><div class="trm-t">${escapeHtml(tourTx(g, "name"))}</div>${g.stay_min !== "" && g.stay_min != null ? `<div class="tr-stay">${TR_ICON.clock} ${escapeHtml(tourL(`${g.stay_min}분 체류`, `${g.stay_min} min stay`, `停留${g.stay_min}分钟`))}</div>` : ""}${tourTx(g, "desc") ? `<div class="tr-desc">${escapeHtml(tourTx(g, "desc"))}</div>` : ""}${(g.images || []).length ? `<div class="tr-imgs">${g.images.map((m, k) => `<img src="${escapeHtml(m.data_url)}" alt="" class="js-trm-img" data-g="${escapeHtml(g.id)}" data-k="${k}">`).join("")}</div>` : ""}</div></div>`).join("");
+  const inc = (arr, kind) => `<ul class="tr-inc ${kind}">${(arr || []).filter((x) => x && (x.en || x.zh)).map((x) => `<li>${kind === "in" ? TR_ICON.check : TR_ICON.x}<span>${escapeHtml((uiState.lang === "zh" && x.zh) ? x.zh : (x.en || x.zh))}</span></li>`).join("") || `<li class="tr-hint">-</li>`}</ul>`;
+  const t = tourTimesF(op);
+  const el = document.createElement("div"); el.className = "my-modal-back";
+  el.innerHTML = `<div class="my-modal trm-modal">
+      <div class="trm-head"><div><h3 style="margin:0">${tourL("일정표", "Itinerary", "行程")}</h3><div class="tr-hint">${escapeHtml(tourTx(op, "name"))} · ${escapeHtml(o.date)} · ${escapeHtml(tourRangeF(t))}</div></div><button type="button" class="tr-lb-x js-trm-x" style="position:static;color:#333">✕</button></div>
+      <div class="trm-body">${stops(it.departures, tourL("출발", "Departure", "出发"), "dep")}${tourTx(it, "notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "notice"))}</div>` : ""}${progs}${stops(it.arrivals, tourL("도착", "Arrival", "抵达"), "arr")}
+        ${tourTx(it, "arr_notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "arr_notice"))}</div>` : ""}
+        <div class="trm-inc"><div><h4>${tourL("포함", "Included", "费用包含")}</h4>${inc(op.included, "in")}</div><div><h4>${tourL("불포함", "Not included", "费用不含")}</h4>${inc(op.excluded, "ex")}</div></div></div>
+    </div>`;
+  const close = () => el.remove();
+  el.addEventListener("click", (e) => { if (e.target === el) close(); });
+  el.querySelector(".js-trm-x").addEventListener("click", close);
+  el.querySelectorAll(".js-trm-img").forEach((im) => im.addEventListener("click", () => { const g = it.programs.find((x) => x.id === im.dataset.g); trLightbox((g.images || []).map((m) => m.data_url), Number(im.dataset.k)); }));
+  el.querySelectorAll(".tr-stop-d").forEach((box) => { const urls = [...box.querySelectorAll("img")].map((x) => x.getAttribute("src")); box.querySelectorAll("img").forEach((x, k) => { x.style.cursor = "zoom-in"; x.addEventListener("click", () => trLightbox(urls, k)); }); });
+  document.body.appendChild(el);
+}
+
+/* 투어 예약 상세 (#/mypage/tour/:id) */
+function renderMyTourDetail(app, id) {
+  const email = (currentUser() || {}).email || "";
+  const o = tourMyOrdersF(email).find((x) => x.id === id);
+  if (!o) { location.hash = "#/mypage"; return; }
+  const { p, op, pick, qn } = tourOrderCtxF(o);
+  const st = TOUR_ST_MY[o.status] || TOUR_ST_MY.CONFIRMED;
+  const can = tourCanSelfF(o, p);
+  const fcx = p && tourFcPartsF(p.free_cancel); const dl = fcx ? addCalendarDaysYmd(o.date, -fcx.d) : "";
+  const img = p && tourThumbF(p); const t = op ? tourTimesF(op) : {};
+  const cancelled = o.cancelled || [];
+  const cByQ = {}; cancelled.forEach((c) => { cByQ[c.qty_type] = (cByQ[c.qty_type] || 0) + c.count; });
+  const qtyIds = [...new Set((o.qty || []).map((q) => q.qty_type).concat(Object.keys(cByQ)))];
+  const priceOf = (qt) => ((o.qty || []).find((q) => q.qty_type === qt) || cancelled.find((c) => c.qty_type === qt) || {}).sell_price || 0;
+  const gross = qtyIds.reduce((s, qt) => s + priceOf(qt) * ((((o.qty || []).find((q) => q.qty_type === qt) || {}).count || 0) + (cByQ[qt] || 0)), 0);
+  const refund = cancelled.reduce((s, c) => s + (c.refund != null ? Number(c.refund) : c.sell_price * c.count), 0); // 관리자 취소는 refund(직접 수정 가능) 저장
+  const payRows = qtyIds.map((qt) => { const now = ((o.qty || []).find((q) => q.qty_type === qt) || {}).count || 0; const cx = cByQ[qt] || 0;
+    return `<div class="tkpay-row"><div class="tkpay-l"><span class="tkpay-nm">${escapeHtml(qn(qt))}</span><span class="tkpay-cnt">${formatWon(priceOf(qt))} × ${now + cx}${cx ? ` <span style="color:#b91c1c">(${tourL(`${cx}개 취소`, `${cx} cancelled`)})</span>` : ""}</span></div><div class="tkpay-amt">${formatWon(priceOf(qt) * (now + cx))}</div></div>`; }).join("");
+  const refundLabel = tourL("환불 완료", "Refunded", "已退款"); // v0.8.67: 취소 즉시 PG 환불(~~환불 처리 중~~ 폐지)
+  const bookerCards = (o.bookers || []).map((g, i) => { const m = g.messenger && TOUR_MESSENGERS.find((x) => x.code === g.messenger.type);
+    const kv = (k, v) => `<div class="trmy-kv"><span>${k}</span><strong>${v}</strong></div>`;
+    return `<div class="trmy-bk"><div class="trmy-bk-h"><strong>${escapeHtml(`${g.first_name} ${g.last_name}`)}</strong>${i === 0 ? `<span class="trb-rep">${tourL("대표", "Main contact", "主要联系人")}</span>` : `<span class="tr-hint">${tourL(`예약자 ${i + 1}`, `Booker ${i + 1}`, `预订人 ${i + 1}`)}</span>`}</div>
+      <div class="trmy-bk-g">${kv(tourL("국적", "Nationality", "国籍"), escapeHtml(g.nationality || "-"))}${kv(tourL("연락처", "Phone", "电话"), escapeHtml(g.phone || "-"))}${kv(tourL("이메일", "Email", "邮箱"), escapeHtml(g.email || "-"))}${kv(tourL("메신저", "Messenger", "即时通讯"), m ? `${m.label} ${escapeHtml(g.messenger.id)}` : "-")}</div></div>`; }).join("");
+  const hist = (o.history || []).slice().reverse();
+  app.innerHTML = `<div class="my-wrap my-detail">
+    <a class="my-back" href="#/mypage">← ${tourL("목록으로", "Back to list", "返回列表")}</a>
+    <div class="my-det-head"><div style="display:flex;align-items:center"><h2>${tourL("투어 예약", "Tour booking", "行程预订")}</h2>${tourTypeBadgeF(p)}</div><span class="my-badge ${st[3]}">${escapeHtml(tl3(st))}</span></div>
+    <div class="my-det-meta">${tourL("예약번호", "Booking no.", "预订号")} <strong>${escapeHtml(o.id)}</strong> &nbsp;|&nbsp; ${tourL("예약일", "Booked", "预订日")} ${escapeHtml(fmtDateTime(o.created_at))}${o.cancelled_at ? ` &nbsp;|&nbsp; ${tourL("최근 취소", "Last cancel", "最近取消")} ${escapeHtml(fmtDateTime(o.cancelled_at))}` : ""}</div>
+
+    <section class="tk-sec">
+      <div class="trmy-prod">${img ? `<img src="${escapeHtml(img)}" alt="">` : ""}<div><div class="trmy-pn">${escapeHtml(p ? tourTx(p, "name") : "-")}</div><div class="trmy-opt">${escapeHtml(op ? tourTx(op, "name") : "")}</div></div>
+        ${op ? `<button type="button" class="btn-outline js-my-itin">${TR_ICON.clock} ${tourL("일정표 보기", "View itinerary", "查看行程")}</button>` : ""}</div>
+      <div class="trmy-h"><h3 class="tk-sec-h" style="margin:0">${tourL("예약 정보", "Booking info", "预订信息")}</h3>${can ? `<button type="button" class="btn-outline js-my-edit" data-m="info">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
+      <table class="bk-sum-tbl bk-done-tbl">
+        <tr><th>${tourL("이용일", "Date", "日期")}</th><td>${escapeHtml(o.date)}${t.start ? ` · ${escapeHtml(tourRangeF(t))}` : ""}</td></tr>
+        <tr><th>${tourL("출발지", "Pickup", "出发地点")}</th><td>${tourPickupHtmlF(o, pick)}</td></tr>
+        ${o.dropoff_custom ? `<tr><th>${tourL("도착지", "Drop-off", "下车地点")}</th><td>${escapeHtml(tourDropoffTextF(o, pick))}<div class="tr-hint">${escapeHtml(tourL("고객 지정 장소", "Your chosen location", "您指定的地点"))}</div></td></tr>` : ""}
+        <tr><th>${tourL("인원", "Participants", "人数")}</th><td>${tourHeadsF(o)}${tourL("명", "", "人")} (${(o.qty || []).filter((q) => q.count > 0).map((q) => `${escapeHtml(qn(q.qty_type))} ${q.count}`).join(" · ") || "-"})</td></tr>
+        <tr><th>${tourL("선호 언어", "Language", "语言")}</th><td>${escapeHtml(tl3(TOUR_LABELS_F.lang[o.lang]) || o.lang || "-")}</td></tr>
+        <tr><th>${tourL("요청사항", "Requests", "特殊要求")}</th><td>${escapeHtml(o.request || "-")}</td></tr>
+      </table>
+    </section>
+
+    <section class="tk-sec">
+      <div class="trmy-h"><h3 class="tk-sec-h" style="margin:0">${tourL("예약자 정보", "Bookers", "预订人")} <span class="tk-sec-cnt">(${(o.bookers || []).length})</span></h3>${can ? `<button type="button" class="btn-outline js-my-edit" data-m="bookers">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
+      <div class="trmy-bks">${bookerCards}</div>
+      <div class="tr-hint" style="margin-top:8px">${can ? escapeHtml(tourL(`예약자 정보 · 출발지${o.dropoff_custom ? " · 도착지" : ""} · 선호 언어 · 요청사항은 ${dl} 00:00 전까지 수정할 수 있습니다.`, `You can edit bookers, pickup${o.dropoff_custom ? ", drop-off" : ""}, language and requests until ${dl} 00:00.`)) : escapeHtml(tourL("수정·취소 가능 기간이 지났습니다. 고객센터로 문의해 주세요.", "The edit/cancellation period has ended. Please contact customer support."))}</div>
+    </section>
+
+    <section class="tk-sec">
+      <h3 class="tk-sec-h">${tourL("결제 내역", "Payment", "付款")}</h3>
+      <div class="tkpay-card tkpay-flush">${payRows}<div class="tkpay-sep"></div>
+        <div class="tkpay-row tkpay-total"><div class="tkpay-l"><span class="tkpay-nm">${tourL("총 결제금액", "Total paid", "已付总额")}</span></div><div class="tkpay-amt">${formatWon(gross)}</div></div>
+        ${refund ? `<div class="tkpay-row tkpay-refund"><div class="tkpay-l"><span class="tkpay-nm">${refundLabel}</span></div><div class="tkpay-amt">−${formatWon(refund)}</div></div><div class="tkpay-row tkpay-net"><div class="tkpay-l"><span class="tkpay-nm">${tourL("실 결제금액", "Net paid", "实付")}</span></div><div class="tkpay-amt">${formatWon(gross - refund)}</div></div>` : ""}
+        <div class="tkpay-method">${tourL("결제수단", "Payment method", "付款方式")} · ${tourL("신용카드 (목업)", "Credit card (mock)")}</div></div>
+    </section>
+
+    <section class="tk-sec">
+      <h3 class="tk-sec-h">${tourL("고객센터", "Customer Support", "客服")}</h3>
+      <div class="my-support-grid"><div><span>${tourL("전화", "Phone", "电话")}</span><strong>${SUPPORT_INFO.phone}</strong></div><div><span>${tourL("이메일", "E-mail", "邮箱")}</span><strong>${SUPPORT_INFO.email}</strong></div><div><span>${tourL("운영시간", "Hours", "时间")}</span><strong>${tourL(SUPPORT_INFO.hours_ko, SUPPORT_INFO.hours_en)}</strong></div></div>
+    </section>
+
+    <section class="tk-sec">
+      <h3 class="tk-sec-h">${tourL("취소 규정", "Cancellation policy", "取消政策")}</h3>
+      <div class="my-cancel-policy ${can ? "free" : ""}">${escapeHtml(dl ? tourL(`${dl} 00:00 전까지 수량 단위로 취소하면 전액 환불됩니다. 이후에는 취소·환불이 불가합니다. 운영사 사정(운영 불가·기상 등)으로 취소되면 시점과 관계없이 전액 환불됩니다.`, `Cancel by quantity before ${dl} 00:00 for a full refund. No cancellation or refund after that. If we cancel (operational reasons, weather, etc.), you get a full refund regardless of timing.`) : "-")}</div>
+      ${can ? `<button id="my_tr_cancel" class="btn-outline my-cancel-btn">${tourL("부분취소 / 취소", "Cancel", "取消")}</button>` : ""}
+    </section>
+
+    ${hist.length ? `<section class="tk-sec"><h3 class="tk-sec-h">${tourL("변경 이력", "Change history", "变更记录")}</h3><div class="trmy-hist">${hist.map((h) => `<div><span class="tr-hint">${escapeHtml(fmtDateTime(h.at))} · ${h.by === "customer" ? tourL("본인", "You", "本人") : "OP"}</span> ${escapeHtml(h.summary || "")}</div>`).join("")}</div></section>` : ""}
+  </div>`;
+  app.querySelector(".js-my-itin")?.addEventListener("click", () => openTourItinModalF(o));
+  app.querySelectorAll(".js-my-edit").forEach((b) => b.addEventListener("click", () => openTourEditModalF(o.id, b.dataset.m)));
+  app.querySelector("#my_tr_cancel")?.addEventListener("click", () => openTourCancelF(o));
+}
+/** 고객 취소 — 수량 단위 부분취소(티켓 §8.3과 같은 방식). 취소 즉시 PG 환불(티켓과 동일 · v0.8.67) → pay_status partial_refunded / refunded */
+function openTourCancelF(o) {
+  const { qn } = tourOrderCtxF(o);
+  const lines = (o.qty || []).filter((q) => q.count > 0).map((q) => ({ qt: q.qty_type, unit: q.sell_price, max: q.count }));
+  const sel = {}; lines.forEach((l) => { sel[l.qt] = 0; });
+  const wrap = document.createElement("div"); wrap.className = "my-modal-back";
+  wrap.innerHTML = `<div class="my-modal tpc-modal">
+    <h3>${tourL("취소할 수량 선택", "Select quantity to cancel", "选择取消数量")}</h3>
+    <p class="my-modal-note">${tourL("수량 단위로 취소합니다. 전부 취소하면 예약 전체가 취소됩니다. 취소 후 되돌릴 수 없습니다.", "Cancel by quantity. Cancelling all cancels the whole booking. This cannot be undone.")}</p>
+    <div class="tpc-body">${lines.map((l) => `<div class="tpc-line" data-q="${escapeHtml(l.qt)}"><div class="tpc-l"><span class="tpc-lv">${escapeHtml(qn(l.qt))}</span><span class="tpc-unit">${formatWon(l.unit)} · ${tourL("예약", "booked", "已订")} ${l.max}</span></div><div class="tpc-step"><button type="button" class="tpc-dec">−</button><span class="tpc-q">0</span><button type="button" class="tpc-inc">+</button></div></div>`).join("")}</div>
+    <div class="my-modal-refund"><span>${tourL("예상 환불액", "Estimated refund", "预计退款")}</span><strong id="trc_refund">${formatWon(0)}</strong></div>
+    <div class="my-modal-actions"><button class="btn-outline" id="trc_close">${tourL("닫기", "Close", "关闭")}</button><button class="btn-cta" id="trc_ok" disabled>${tourL("선택 취소하기", "Cancel selected", "取消所选")}</button></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  const sum = () => lines.reduce((s, l) => s + sel[l.qt] * l.unit, 0), cnt = () => lines.reduce((s, l) => s + sel[l.qt], 0);
+  const refresh = () => { wrap.querySelector("#trc_refund").textContent = formatWon(sum()); wrap.querySelector("#trc_ok").disabled = cnt() === 0; };
+  wrap.querySelectorAll(".tpc-line").forEach((row) => { const l = lines.find((x) => x.qt === row.dataset.q);
+    row.querySelector(".tpc-dec").addEventListener("click", () => { sel[l.qt] = Math.max(0, sel[l.qt] - 1); row.querySelector(".tpc-q").textContent = sel[l.qt]; refresh(); });
+    row.querySelector(".tpc-inc").addEventListener("click", () => { sel[l.qt] = Math.min(l.max, sel[l.qt] + 1); row.querySelector(".tpc-q").textContent = sel[l.qt]; refresh(); }); });
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  wrap.querySelector("#trc_close").addEventListener("click", close);
+  wrap.querySelector("#trc_ok").addEventListener("click", () => {
+    const n = cnt(), money = sum(); if (!n) return;
+    const allOut = lines.every((l) => sel[l.qt] === l.max);
+    showCancelModal({ title: allOut ? tourL("예약 전체를 취소하시겠습니까?", "Cancel the whole booking?") : tourL(`선택한 ${n}개를 취소하시겠습니까?`, `Cancel ${n} item(s)?`), refund: money, note: tourL("무료취소 기간 내 고객 변심 취소로 전액 환불됩니다. 환불은 결제수단으로 처리되며 영업일 기준 수일이 걸릴 수 있습니다(목업).", "Full refund (change of mind within the free-cancellation period). Refunds go back to your payment method and may take a few business days (mock).") }, (ko, en) => tourL(ko, en), () => {
+      const all = loadTourOrdersF(); const ox = all.find((x) => x.id === o.id); if (!ox) return;
+      const now = new Date().toISOString(); ox.cancelled = ox.cancelled || [];
+      lines.forEach((l) => { const k = sel[l.qt]; if (!k) return; const q = ox.qty.find((x) => x.qty_type === l.qt); q.count -= k; ox.cancelled.push({ qty_type: l.qt, count: k, sell_price: l.unit, deposit: q.deposit, margin: q.margin, refund: k * l.unit, at: now, by: "customer", reason: "CHANGE_OF_MIND" }); });
+      ox.qty = ox.qty.filter((q) => q.count > 0);
+      ox.status = ox.qty.length ? "PARTIAL" : "CANCELLED"; ox.cancelled_at = now;
+      { const gross = ox.qty.reduce((s, q) => s + q.sell_price * q.count, 0) + ox.cancelled.reduce((s, c) => s + c.sell_price * c.count, 0), rf = ox.cancelled.reduce((s, c) => s + (c.refund != null ? Number(c.refund) : c.sell_price * c.count), 0);
+        ox.pay_status = !rf ? "paid" : rf >= gross ? "refunded" : "partial_refunded"; } // 환불 금액 기준(PO 2026-10-01)
+      ox.history = ox.history || []; ox.history.push({ at: now, by: "customer", type: "CANCEL", summary: tourL(`${n}개 취소 (환불 ${formatWon(money)})`, `Cancelled ${n} (refund ${formatWon(money)})`) });
+      ox.mails = ox.mails || []; ox.mails.push({ type: "CANCELLED", to: ox.bookers.map((b) => b.email), at: now });
+      localStorage.setItem(STORAGE_TOUR_ORDERS_F, JSON.stringify(all));
+      close(); render(); tkToast(tourL(`취소되었습니다. 환불 ${formatWon(money)} · 취소 안내 메일 발송(목업)`, `Cancelled. Refund ${formatWon(money)} · email sent (mock)`));
+    });
+  });
+}
+/* 투어 예약 정보 수정 팝업 (§9.7) — mode "bookers" = 예약자(추가·삭제, 1번 삭제 불가) / "info" = 출발지·선호 언어·요청사항 (PO: 팝업 2개로 분리) */
+function openTourEditModalF(orderId, mode) {
+  const email = (currentUser() || {}).email || "";
+  const o = tourMyOrdersF(email).find((x) => x.id === orderId); if (!o) return;
+  const { p, op } = tourOrderCtxF(o);
+  if (!tourCanSelfF(o, p)) { uiAlert(tourL("수정·취소 가능 기간이 지났습니다. 고객센터로 문의해 주세요.", "The edit/cancellation period has ended. Please contact customer support.")); return; }
+  const f = { bookers: (o.bookers || []).map(tourBookerToFormF), pickup_id: o.pickup_id, pickup_custom: { ...(tourPickupOfF(o) || tourBlankPickupF()) }, dropoff_custom: tourDropoffInitF(o), lang: o.lang, request: o.request || "", errors: {} };
+  const deps = op.itin.departures.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const onlyCustom = deps.length === 1 && tourStopCustomF(deps[0]); const arrC = tourArrCustomF(op);
+  const wrap = document.createElement("div"); wrap.className = "my-modal-back";
+  const close = () => wrap.remove();
+  const draw = () => {
+    const keep = wrap.querySelector(".trm-body")?.scrollTop || 0; const E = f.errors;
+    const pick = deps.find((s) => s.id === f.pickup_id);
+    const body = mode === "bookers"
+      ? f.bookers.map((g, i) => tourBookerCardF(g, i, E)).join("") + (f.bookers.length < TOUR_BOOKER_MAX ? `<button type="button" class="trb-add js-trb-add">+ ${tourL("예약자 추가", "Add booker", "添加预订人")} <span class="tr-hint">(${f.bookers.length}/${TOUR_BOOKER_MAX})</span></button>` : "")
+      : `${onlyCustom ? "" : `<label class="bk-label">${tourL("픽업 / 미팅 지점", "Pickup / meeting point", "上车/集合地点")} *</label>
+         <select class="bk-input js-tre" data-k="pickup_id" data-rr="1">${deps.map((s) => `<option value="${escapeHtml(s.id)}" ${f.pickup_id === s.id ? "selected" : ""}>${escapeHtml(tourStopTimeF(s))} · ${escapeHtml(tourTx(s, "name"))}</option>`).join("")}</select>`}
+         ${tourStopCustomF(pick) ? `<div class="trb-pick-time" style="margin-top:8px">${TR_ICON.clock} ${tourL("출발 가능 시간", "Departure available", "可出发时间")} <strong>${escapeHtml(tourStopTimeF(pick))}</strong></div>${tourPickupFormF(pick, f.pickup_custom, E.pickup_custom)}` : ""}
+         ${arrC ? `<label class="bk-label">${tourL("도착 정보", "Drop-off", "下车信息")} <span class="tr-cpick">${escapeHtml(tourL("고객 지정", "You choose", "自选地点"))}</span></label><div class="trb-pc"><input class="bk-input js-tdc" maxlength="120" value="${escapeHtml(f.dropoff_custom.place || "")}" placeholder="${escapeHtml(tourL("도착 장소 (호텔명 · 주소)", "Drop-off place (hotel or address)"))}">${E.dropoff_custom ? `<div class="bk-err" style="margin-top:4px">${escapeHtml(E.dropoff_custom)}</div>` : ""}</div>` : ""}
+         ${pick && pick.id !== o.pickup_id && !tourStopCustomF(pick) ? `<div class="tr-note">${escapeHtml(tourL(`출발지를 바꾸면 출발 시각이 ${pick.time}로 바뀝니다.`, `Changing the pickup point changes the departure time to ${pick.time}.`))}</div>` : ""}
+         <label class="bk-label">${tourL("선호 언어", "Preferred language", "偏好语言")} *</label>
+         <select class="bk-input js-tre" data-k="lang">${(p.guide_langs || []).map((cd) => `<option value="${cd}" ${f.lang === cd ? "selected" : ""}>${escapeHtml(tl3(TOUR_LABELS_F.lang[cd]) || cd)}</option>`).join("")}</select>
+         <label class="bk-label">${tourL("요청사항", "Special requests", "特殊要求")}</label>
+         <textarea class="bk-input js-tre" data-k="request" rows="3" maxlength="${TOUR_REQUEST_MAX}">${escapeHtml(f.request)}</textarea>
+         <div class="tr-hint" style="text-align:right"><span class="js-tre-cnt">${f.request.length}</span> / ${TOUR_REQUEST_MAX}</div>`;
+    wrap.innerHTML = `<div class="my-modal trm-modal trm-edit">
+        <div class="trm-head"><div><h3 style="margin:0">${mode === "bookers" ? tourL("예약자 정보 수정", "Edit bookers", "修改预订人") : tourL("예약 정보 수정", "Edit booking info", "修改预订信息")}</h3>
+          <div class="tr-hint">${escapeHtml(mode === "bookers" ? tourL("예약자는 최대 5명, 대표(1번)는 삭제할 수 없습니다.", "Up to 5 bookers. The main contact cannot be removed.") : tourL("상품·옵션·이용일·수량은 바꿀 수 없습니다.", "Tour, option, date and quantity cannot be changed."))}</div></div>
+          <button type="button" class="tr-lb-x js-tem-x" style="position:static;color:#333">✕</button></div>
+        <div class="trm-body">${body}${Object.keys(E).length ? `<p class="bk-err">${escapeHtml(tourL("입력 내용을 확인해 주세요.", "Please check the highlighted fields."))}</p>` : ""}</div>
+        <div class="my-modal-actions"><button type="button" class="btn-outline js-tem-x">${tourL("닫기", "Close", "关闭")}</button><button type="button" class="btn-cta js-tem-save">${tourL("저장", "Save", "保存")}</button></div>
+      </div>`;
+    const bd = wrap.querySelector(".trm-body"); if (bd) bd.scrollTop = keep;
+    wrap.querySelectorAll(".js-tem-x").forEach((b) => b.addEventListener("click", close));
+    wrap.querySelectorAll(".js-trb").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => { f.bookers[Number(el.dataset.i)][el.dataset.k] = el.value; if (el.dataset.k === "messenger") { f.bookers[Number(el.dataset.i)].messengerId = ""; draw(); } }));
+    wrap.querySelectorAll(".js-tre").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => { f[el.dataset.k] = el.value; if (el.dataset.k === "request") wrap.querySelector(".js-tre-cnt").textContent = el.value.length; if (el.dataset.rr) draw(); }));
+    wrap.querySelector(".js-trb-add")?.addEventListener("click", () => { f.bookers.push(tourBlankBookerF()); draw(); });
+    tourWireCustomF(wrap, f.pickup_custom, f.dropoff_custom, draw);
+    wrap.querySelectorAll(".js-trb-del").forEach((b) => b.addEventListener("click", () => { f.bookers.splice(Number(b.dataset.i), 1); f.errors = {}; draw(); }));
+    wrap.querySelector(".js-tem-save").addEventListener("click", save);
+  };
+  const save = () => {
+    f.errors = mode === "bookers" ? tourValidateBookersF(f.bookers) : {};
+    const pk = deps.find((s) => s.id === f.pickup_id);
+    if (mode !== "bookers") Object.assign(f.errors, tourValidateCustomF(pk, arrC, f.pickup_custom, f.dropoff_custom));
+    if (Object.keys(f.errors).length) { draw(); wrap.querySelector(".bk-err")?.scrollIntoView({ block: "nearest" }); return; }
+    const all = loadTourOrdersF(); const ox = all.find((x) => x.id === orderId); const now = new Date().toISOString();
+    const ch = []; const before = {}, after = {};
+    if (mode === "bookers") {
+      const nb = f.bookers.map(tourFormToBookerF);
+      if (JSON.stringify(nb) !== JSON.stringify(ox.bookers)) { ch.push(tourL(`예약자 정보(${ox.bookers.length}명 → ${nb.length}명)`, `Bookers (${ox.bookers.length} → ${nb.length})`)); before.bookers = ox.bookers; after.bookers = nb; ox.bookers = nb; }
+    } else {
+      const pn = (sid) => { const s = deps.find((x) => x.id === sid); return s ? `${s.time} ${tourTx(s, "name")}` : "-"; };
+      if (f.pickup_id !== ox.pickup_id) { ch.push(tourL(`출발지 ${pn(ox.pickup_id)} → ${pn(f.pickup_id)}`, `Pickup ${pn(ox.pickup_id)} → ${pn(f.pickup_id)}`)); before.pickup_id = pn(ox.pickup_id); after.pickup_id = pn(f.pickup_id); ox.pickup_id = f.pickup_id; }
+      // 고객 지정 출발(시간·장소) · 도착(장소) 변경
+      const npc = tourStopCustomF(pk) ? tourCleanPickupF(f.pickup_custom) : null; const opc = tourPickupOfF(ox);
+      const pcTxt = (x) => (x ? `${x.time} ${x.place}` : "-");
+      if (JSON.stringify(npc) !== JSON.stringify(opc)) { ch.push(tourL(`출발 장소 ${pcTxt(opc)} → ${pcTxt(npc)}`, `Departure ${pcTxt(opc)} → ${pcTxt(npc)}`)); before.pickup_custom = opc; after.pickup_custom = npc; if (npc) ox.pickup_custom = npc; else delete ox.pickup_custom; }
+      if (arrC) { const ndc = tourCleanDropoffF(f.dropoff_custom); const bt = tourDropoffTextF(ox, deps.find((x) => x.id === ox.pickup_id)) || "-";
+        if (JSON.stringify(ndc) !== JSON.stringify(ox.dropoff_custom || null)) { const at = tourDropoffTextF({ ...ox, dropoff_custom: ndc }, pk) || "-"; ch.push(tourL(`도착 장소 ${bt} → ${at}`, `Drop-off ${bt} → ${at}`)); before.dropoff_custom = ox.dropoff_custom || null; after.dropoff_custom = ndc; ox.dropoff_custom = ndc; } }
+      if (f.lang !== ox.lang) { ch.push(tourL(`선호 언어 ${ox.lang} → ${f.lang}`, `Language ${ox.lang} → ${f.lang}`)); before.lang = ox.lang; after.lang = f.lang; ox.lang = f.lang; }
+      if (f.request.trim() !== (ox.request || "")) { ch.push(tourL("요청사항", "Requests")); before.request = ox.request; after.request = f.request.trim(); ox.request = f.request.trim(); }
+    }
+    if (!ch.length) { uiAlert(tourL("변경된 내용이 없습니다.", "Nothing changed.")); return; }
+    ox.history = ox.history || []; ox.history.push({ at: now, by: "customer", type: mode === "bookers" ? "EDIT_BOOKERS" : "EDIT_INFO", summary: ch.join(" · "), before: tourHistTextF(before), after: tourHistTextF(after) });
+    ox.mails = ox.mails || []; ox.mails.push({ type: "INFO_CHANGED", to: ox.bookers.map((b) => b.email), at: now });
+    localStorage.setItem(STORAGE_TOUR_ORDERS_F, JSON.stringify(all));
+    close(); render(); tkToast(tourL("수정되었습니다. 변경 확인 메일을 예약자 전원에게 발송했습니다(목업).", "Saved. A change confirmation was emailed to all bookers (mock)."));
+  };
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  document.body.appendChild(wrap); draw();
+}
+
+/* ─── 투어 검색결과 (#/tour/search) — 티켓 검색결과와 같은 UI(좌 필터 + 가로 카드). 카드 = 상품 × 옵션 (PO 2026-09-30) ───
+ *  - 날짜 하루 선택. 기본 날짜 = max(판매 시작일, 컷오프 기준 최초 예약 가능일) 고정(PO (가)안 — 가까운 날짜 버튼 없음)
+ *  - 옵션 상태: 예약 가능 = 카드 / 정원 마감 = 맨 아래 회색 Sold out 카드 / 판매일 아님·날짜 미노출 = 제외
+ *  - 카드 클릭 → 상세로 이동하면서 날짜·옵션 미리 선택 + 옵션 박스로 자동 스크롤 */
+function tourDefaultSearchDateF() {
+  const minB = tourMinBookableF(); // 컷오프 기준(현재 = 내일 · T-18 컷오프 기능이 생기면 그 값)
+  const starts = loadTourProductsF().filter(tourProductVisibleF).flatMap((p) => tourVisibleOptionsF(p).map((o) => (o.dates || {}).from).filter(Boolean)).sort();
+  return starts.length && starts[0] > minB ? starts[0] : minB;
+}
+function tourSearchCardsF(date) {
+  const cats = loadTourCatsF(); const out = [];
+  loadTourProductsF().filter(tourProductVisibleF).forEach((p) => {
+    const ctx = tourCtxF(p); const opts = tourVisibleOptionsF(p);
+    opts.forEach((o, i) => {
+      const st = tourDayStateF(p, o, date, ctx);
+      if (st.st === "none" || st.st === "closed") return; // 판매일 아님 · 날짜 미노출 → 제외
+      const prices = tourDayPricesF(p, o, date, ctx.rates).filter((x) => x.sell != null);
+      out.push({ p, o, letter: String.fromCharCode(65 + i), st, prices, min: prices.length ? Math.min(...prices.map((x) => x.sell)) : 0, cat: cats.find((c) => c.id === p.category_id) });
+    });
+  });
+  return out;
+}
+function tourSearchCardHtmlF(r, date) {
+  const { p, o, st } = r; const sold = !st.ok;
+  const deps = o.itin.departures.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const t = tourTimesF(o); const fc = tourFreeCancelLineF(p.free_cancel);
+  const stTag = sold ? `<span class="tr-st full">${tl3(TOUR_ST_LABEL.full)}</span>` : ""; // v0.8.67: 예약 가능 카드는 상태 배지 없음
+  return `<article class="product-card tr-scard ${sold ? "sold" : ""} js-tr-scard" data-pid="${escapeHtml(p.id)}" data-oid="${escapeHtml(o.id)}" data-sold="${sold ? 1 : 0}">
+    <div class="pc-content">
+      <div class="tr-sbadges"><span class="pc-place-badge">${escapeHtml(r.cat ? tourTx(r.cat, "name") : "Tour")}</span>${stTag}</div>
+      <div class="pc-room-name">${escapeHtml(tourTx(p, "name"))}</div>
+      <div class="tr-sopt"><b>${r.letter}</b> ${escapeHtml(tourTx(o, "name"))}</div>
+      <div class="pc-data">
+        ${deps.length ? `<div class="pc-info-line">🚌 ${escapeHtml(tourStopCustomF(deps[0]) ? tourStopTimeF(deps[0]) : deps[0].time + "~")} · ${escapeHtml(tourTx(deps[0], "name"))}${deps.length > 1 ? escapeHtml(tourL(` 외 ${deps.length - 1}곳`, ` +${deps.length - 1} more`, ` 等${deps.length}处`)) : ""}</div>` : ""}
+        ${t.start ? `<div class="pc-info-line">⏱ ${escapeHtml(tourRangeF(t))}</div>` : ""}
+        ${sold ? "" : `<div class="pc-info-line">👥 ${r.prices.map((x) => `${escapeHtml(tourTx(x.q, "name"))} ${formatWon(x.sell)}`).join(" · ")}</div>`}
+      </div>
+    </div>
+    <div class="pc-price-panel">
+      ${fc && !sold ? `<div class="pc-cancel pc-cancel-free">${escapeHtml(fc)}</div>` : ""}
+      ${sold ? `<div class="tr-sold-txt">${tourL("이 날짜는 예약마감", "Sold out on this date", "该日期已售罄")}</div>` : `<div class="pc-price-box"><div class="pc-member-label">${tourL("최저가", "From", "起")}</div><div class="pc-price">${formatWon(r.min)}</div></div>`}
+    </div>
+  </article>`;
+}
+function renderTourSearch(app) {
+  if (uiState._routeEntered) uiState.searchDomain = "tour"; // 진입 시에만 — 이후 도메인 변경은 유지
+  const minYmd = tourMinBookableF();
+  if (!uiState.tourSearchDate || uiState.tourSearchDate < minYmd) uiState.tourSearchDate = tourDefaultSearchDateF();
+  const date = uiState.tourSearchDate;
+  const f = uiState.tourFilter || (uiState.tourFilter = { order: "price_asc", cats: [] });
+  let rows = tourSearchCardsF(date);
+  const catsUsed = loadTourCatsF().filter((c) => c.visibility !== "N" && loadTourProductsF().some((p) => p.category_id === c.id && tourProductVisibleF(p))).sort((a, b) => (a.order || 0) - (b.order || 0));
+  if (f.cats.length) rows = rows.filter((r) => f.cats.includes(r.p.category_id));
+  const byPrice = (a, b) => (f.order === "price_desc" ? b.min - a.min : a.min - b.min);
+  const avail = rows.filter((r) => r.st.ok).sort(byPrice), sold = rows.filter((r) => !r.st.ok).sort(byPrice); // 예약 가능 먼저, Sold out 맨 아래
+  const L = (ko, en) => tourL(ko, en);
+  const cb = crossBarCtx(L);
+  const topBar = `<div style="padding:20px 24px 0">${renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0 auto")}</div>`;
+  const orderPanel = `<div style="margin-bottom:22px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">${tourL("정렬", "Order", "排序")}</div>
+      ${[["price_asc", tourL("낮은 가격순", "Low cost", "价格从低到高")], ["price_desc", tourL("높은 가격순", "High cost", "价格从高到低")]].map(([v, lb]) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="radio" name="trord" class="tr-order" value="${v}" ${f.order === v ? "checked" : ""}>${lb}</label>`).join("")}</div>`;
+  const catPanel = `<div style="margin-bottom:22px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">${tourL("카테고리", "Category", "类别")}</div>
+      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tr-cat-all" ${f.cats.length === 0 ? "checked" : ""}>${tourL("전체", "All", "全部")}</label>
+      ${catsUsed.map((c) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tr-cat" value="${escapeHtml(c.id)}" ${f.cats.includes(c.id) ? "checked" : ""}>${escapeHtml(tourTx(c, "name"))}</label>`).join("")}</div>`;
+  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${orderPanel}${catPanel}<button id="trReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${tourL("초기화", "Reset", "重置")}</button></div></aside>`;
+  const listHtml = avail.length || sold.length
+    ? avail.map((r) => tourSearchCardHtmlF(r, date)).join("") + (sold.length ? `<div class="tr-sold-h">${tourL("예약마감", "Sold out", "已售罄")} (${sold.length})</div>` + sold.map((r) => tourSearchCardHtmlF(r, date)).join("") : "")
+    : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${tourL("선택한 날짜에 예약 가능한 투어가 없습니다.", "No tours are available on the selected date.", "所选日期暂无可预订行程。")}</div>`;
+  app.innerHTML = topBar + `
+    <div style="max-width:1100px;margin:24px auto 60px;padding:0 24px">
+      <h1 style="font-size:22px;font-weight:800;color:#161b25;margin:0 0 4px">${tourL("검색 결과", "Search Result", "搜索结果")}</h1>
+      <p style="font-size:12.5px;color:#743ba3;margin:0 0 20px">${escapeHtml(tourL(`투어일 ${date} 기준 · 그날 예약 가능한 옵션`, `Tour date ${date} · options available on that day`, `出行日 ${date}`))}</p>
+      <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start">${filterPanel}
+        <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0"><div style="font-size:13px;color:#888">${tourL("총", "Total", "共")} ${avail.length + sold.length}${tourL("건", "", "条")}</div>${listHtml}</div>
+      </div></div>`;
+  wireSearchBar(app, cb);
+  app.querySelectorAll(".tr-order").forEach((r) => r.addEventListener("change", () => { f.order = r.value; render(); }));
+  app.querySelector(".tr-cat-all")?.addEventListener("change", () => { f.cats = []; render(); });
+  app.querySelectorAll(".tr-cat").forEach((c) => c.addEventListener("change", () => { f.cats = Array.from(app.querySelectorAll(".tr-cat:checked")).map((x) => x.value); render(); }));
+  app.querySelector("#trReset")?.addEventListener("click", () => { uiState.tourFilter = { order: "price_asc", cats: [] }; render(); });
+  // 카드 클릭 → 상세(날짜·옵션 미리 선택 + 옵션 박스 자동 스크롤)
+  app.querySelectorAll(".js-tr-scard").forEach((c) => c.addEventListener("click", () => {
+    const pid = c.dataset.pid, oid = c.dataset.oid, isSold = c.dataset.sold === "1";
+    const p = loadTourProductsF().find((x) => x.id === pid); const ctx = p && tourCtxF(p);
+    const dayOk = p && tourVisibleOptionsF(p).some((o) => tourDayStateF(p, o, date, ctx).ok);
+    uiState.tour = { pid, date: dayOk ? date : "", optId: isSold ? "" : oid, viewOpt: oid, qty: {}, month: date.slice(0, 7), open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, heroIdx: 0, scrollOpt: true,
+      notice: !dayOk ? tourL(`${date}은(는) 모든 옵션이 예약마감입니다. 다른 날짜를 선택해 주세요.`, `All options are sold out on ${date}. Please choose another date.`) : isSold ? tourL("선택한 옵션은 이 날짜에 예약마감입니다. 다른 옵션을 선택해 주세요.", "The selected option is sold out on this date. Please choose another option.") : "" };
+    location.hash = "#/tour/p/" + encodeURIComponent(pid);
+  }));
+}
+
+/* =====================================================================
+ *  Info 메뉴 · 플로팅 가이드 버튼 (2026-10-26)
+ *  - Info 하위: CS Center · Resort Map · Shuttle Bus · FAQ · Notice (PC GNB · 모바일 드로어 동일 순서)
+ *  - 지도·셔틀 = 별도 정적 페이지를 GNB 아래 iframe으로 표시(#/info/resort-map · #/info/shuttle-bus — 10-26 PO A안). 경로: 로컬 원본 ../../resort-map/ · 배포(high1-deploy) ../resort-map/
+ *  - 공지 = 어드민 화면관리 > 공지사항(high1_notices_v1) read — 게시중(Published + 기간 안)만 노출
+ *  - 고객센터 문구·연락처 = 라이브 /my-page/customer-center 원문(2026-10-26 확인). KO·ZH는 프로토타입 검토용 번역
+ *  - 플로팅: Map → Shuttle → FAQ(버튼 바로 위) 펼침 · 바깥 클릭 닫힘 · 예약·결제 화면만 숨김
+ * ===================================================================== */
+const STORAGE_NOTICES_F = "high1_notices_v1";
+const CS_INFO = { email: "cs@high1global.com", whatsapp: "+82 10 3279 1687", kakao: "High1 CS" };
+function infoL(ko, en, zh) { return uiState.lang === "ko" ? ko : uiState.lang === "zh" ? (zh || en) : en; }
+function infoPageUrl(name) { return (location.pathname.includes("/prototypes/") ? "../../" : "../") + name + "/index.html"; }
+function noticeSeedData() {
+  const now = new Date().toISOString();
+  const n = (id, start, end, title_en, title_zh, body_en, body_zh, pop) => ({ id, title_en, title_zh, body_en, body_zh, published: true, start, end, popup_enabled: !!pop, target_pages: pop || [], version: 1, updated: now, demo: true });
+  return [
+    n("nt_demo_tour", "2026-10-26T09:00", "", "New menu: Day Tour & Private Tour", "新菜单：一日游与私人团",
+      "<p>You can now book <b>Day Tour</b> and <b>Private Tour</b> from the Tour menu.</p><p>Private Tour lets you enter your own departure and arrival place when booking.</p>",
+      "<p>现在可以在 Tour 菜单中预订<b>一日游</b>和<b>私人团</b>。</p><p>私人团可在预订时自行填写出发地和到达地。</p>", ["main", "search"]), // 팝업 예시 (11-30)
+    n("nt_demo_maint", "2026-10-20T10:00", "2026-11-05T04:00", "Scheduled website maintenance (Nov 5, 02:00–04:00 KST)", "网站系统维护通知（11月5日 02:00–04:00 韩国时间）",
+      "<p>Booking and payment will be unavailable during the maintenance window.</p><p>Existing bookings are not affected.</p>",
+      "<p>维护期间将暂停预订与支付服务。</p><p>已完成的预订不受影响。</p>"),
+    n("nt_demo_cs", "2026-09-30T09:00", "", "Customer Service Center business days", "客服中心营业时间",
+      "<p>Our CS Center is open Monday to Friday and closed on weekends.</p><p>Contact us by email, WhatsApp or KakaoTalk from Info › CS Center.</p>",
+      "<p>客服中心周一至周五营业，周末休息。</p><p>请通过 Info › CS Center 使用邮件、WhatsApp 或 KakaoTalk 联系我们。</p>", ["main"]),
+  ];
+}
+function ensureNoticeSeedF() { try { if (localStorage.getItem(STORAGE_NOTICES_F) === null) localStorage.setItem(STORAGE_NOTICES_F, JSON.stringify(noticeSeedData())); } catch (e) {} } // 키가 없을 때만(어드민 데이터 보존)
+function loadNoticesF() { try { const a = JSON.parse(localStorage.getItem(STORAGE_NOTICES_F) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function noticeLiveF(n, now) {
+  now = now || new Date();
+  if (!n.published) return false;
+  if (n.start && new Date(n.start) > now) return false;
+  if (n.end && new Date(n.end) < now) return false;
+  return true;
+}
+function noticeTxt(n, base) { const en = n[base + "_en"], zh = n[base + "_zh"]; return (uiState.lang === "zh" && zh) ? zh : (en || zh || ""); }
+function noticeDate(n) { return String(n.start || n.updated || "").slice(0, 10); }
+function visibleNoticesF() { const now = new Date(); return loadNoticesF().filter((n) => noticeLiveF(n, now)).sort((a, b) => String(b.start || b.updated || "").localeCompare(String(a.start || a.updated || ""))); }
+/* 지도·셔틀 — GNB 아래에 표시. 페이지가 보내는 내용 높이에 칸을 맞춰 스크롤은 페이지 1개만(10-26 A안) */
+window.addEventListener("message", (e) => {
+  const f = document.querySelector("#app .info-frame");
+  if (f && e.source === f.contentWindow && e.data && e.data.h1Frame && e.data.h > 0) f.style.height = e.data.h + "px";
+  // 지도·셔틀 안에서 팝업이 열리면 그 화면을 휴대폰 화면 전체로 펼침(가이드 버튼도 덮임) · 닫히면 원래 자리·스크롤로 (PO 11-30)
+  if (f && e.source === f.contentWindow && e.data && e.data.h1Pop !== undefined) {
+    if (e.data.h1Pop && !f.classList.contains("info-frame-pop")) { f.dataset.sy = String(window.scrollY); f.classList.add("info-frame-pop"); document.documentElement.style.overflow = "hidden"; }
+    else if (!e.data.h1Pop && f.classList.contains("info-frame-pop")) { f.classList.remove("info-frame-pop"); document.documentElement.style.overflow = ""; window.scrollTo(0, Number(f.dataset.sy) || 0); }
+  }
+});
+const INFO_FRAME_VER = "20261130e"; // 지도·셔틀 페이지를 고치면 올림 — 브라우저가 예전 파일을 다시 쓰지 않게 (PO 11-30 「팝업 위치 이상」 원인)
+function renderInfoFrame(app, name, title) {
+  const top = document.querySelector(".topbar")?.offsetHeight || 0;
+  const lang = uiState.lang === "zh" && localStorage.getItem("high1_front_lang_opt") === "zht" ? "zht" : uiState.lang; // 사이트 언어를 따름(자체 언어 버튼 숨김)
+  app.innerHTML = `<iframe class="info-frame" src="${infoPageUrl(name)}?embed=1&lang=${lang}&v=${INFO_FRAME_VER}" title="${title}" style="height:calc(100vh - ${top}px)"></iframe>`;
+}
+/** 고객센터 — 개발환경(high1test /info/customer-center) 구성에 맞춤 (PO 11-30): 회색 바탕 가운데 카드 · 보라 머리 · 운영일 2줄 · 색 아이콘 연락 카드 · WhatsApp 링크 */
+function renderCsCenter(app) {
+  const IC = {
+    chat: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>`,
+    mail: `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.17" width="15" height="11.67" rx="1.5"/><path d="M3 5l7 5.5L17 5"/></svg>`,
+    wa: `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.3 16.7l1-3.4A7.1 7.1 0 1 1 6.8 15.9z"/><path d="M7.6 6.9c.2-.4.6-.5.9-.3l.6.9c.1.3 0 .6-.2.8l-.3.3c.4.9 1.1 1.6 2 2l.3-.3c.2-.2.5-.3.8-.2l.9.6c.2.3.1.7-.3.9-.6.4-1.4.5-2.1.1a6 6 0 0 1-2.8-2.8c-.3-.7-.3-1.5.2-2z"/></svg>`,
+    kakao: `<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><path d="M10 3.3c-4.1 0-7.5 2.6-7.5 5.9 0 2.1 1.4 3.9 3.5 5l-.7 2.6c-.1.3.2.5.5.3l3.1-2.1c.4 0 .7.1 1.1.1 4.1 0 7.5-2.6 7.5-5.9S14.1 3.3 10 3.3z"/></svg>`,
+    go: `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 5l5 5-5 5"/></svg>`,
+  };
+  const wa = "https://wa.me/" + CS_INFO.whatsapp.replace(/\D/g, "");
+  const ct = (tag, attrs, cls, ico, label, val, go) => `<${tag} class="cs2-ct" ${attrs}><span class="cs2-ic ${cls}">${ico}</span><span class="cs2-ct-t"><small>${label}</small><b>${escapeHtml(val)}</b></span>${go ? `<span class="cs2-go">${IC.go}</span>` : ""}</${tag}>`;
+  app.innerHTML = `<div class="cs2-page">
+    <div class="cs2-card">
+      <div class="cs2-hero">
+        <span class="cs2-hero-ic">${IC.chat}</span>
+        <h1>${infoL("고객센터", "Customer Service", "客服中心")}</h1>
+        <p>${infoL("고객 상담 센터", "Customer Service Center", "客户服务中心")}</p>
+      </div>
+      <div class="cs2-body">
+        <p class="cs2-hello">${infoL("안녕하세요, High1 고객센터입니다.", "Hello, welcome to High1 CS Center.", "您好，欢迎来到 High1 客服中心。")}</p>
+        <div class="cs2-kv"><span>${infoL("운영일", "Business Days", "营业日")}</span><b>${infoL("월 ~ 금", "Mon ~ Fri", "周一 ~ 周五")}</b></div>
+        <div class="cs2-kv"><span>${infoL("휴무", "Holidays", "休息日")}</span><b class="off">${infoL("주말 휴무", "Closed weekends", "周末休息")}</b></div>
+        <p class="cs2-desc">${infoL("문의 사항은 아래 이메일 · WhatsApp · 카카오톡으로<br>연락해 주세요.", "If you have any questions, please contact us<br>via email, WhatsApp, or KakaoTalk below.", "如有任何问题，请通过以下<br>邮件、WhatsApp 或 KakaoTalk 联系我们。")}</p>
+        <a class="cs2-faq" href="#/faq"><span class="cs2-faq-ic">${gnbIco("help", 20)}</span><span class="cs2-faq-t"><b>${infoL("자주 묻는 질문 먼저 보기", "Check our FAQ first", "先查看常见问题")}</b><small>${infoL("많이 묻는 질문의 답을 바로 찾을 수 있어요.", "Find quick answers to common questions.", "快速找到常见问题的答案。")}</small></span><span class="cs2-go">${IC.go}</span></a>
+        ${ct("a", `href="mailto:${CS_INFO.email}"`, "mail", IC.mail, "Email", CS_INFO.email, true)}
+        ${ct("a", `href="${wa}" target="_blank" rel="noopener"`, "wa", IC.wa, "WhatsApp", CS_INFO.whatsapp, true)}
+        ${ct("div", "", "kakao", IC.kakao, "KakaoTalk", CS_INFO.kakao, false)}
+        <p class="cs2-note">${infoL("이메일이나 WhatsApp이 불편하시면<br>카카오톡으로 편하게 문의해 주세요.", "If email or WhatsApp is inconvenient,<br>feel free to reach us via KakaoTalk.", "如果使用邮件或 WhatsApp 不方便，<br>欢迎通过 KakaoTalk 联系我们。")}</p>
+      </div>
+    </div>
+  </div>`;
+}
+function ntDate(n) { const d = String(n.start || n.updated || "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.replace(/-/g, ".") : d; }
+const NT_PAGE = 10;
+/** 공지 목록 — 야놀자(NOL) 공지 참고 (PO 11-30): 줄마다 제목 · 그 아래 날짜 · › · 고정·N 배지 없음 · 10개씩 [더 보기]
+ *  12-01 PO: 맨 위 = FAQ와 같은 띠 배너 · 목록 = FAQ처럼 둥근 흰 상자 · 줄을 누르면 상세 화면(라이브처럼 이미지 등 긴 본문 → 접기·펼치기 안 씀) */
+function renderNoticeList(app) {
+  const list = visibleNoticesF();
+  const show = Math.max(NT_PAGE, uiState.ntShow || NT_PAGE);
+  const GO = `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 5l5 5-5 5"/></svg>`;
+  app.innerHTML = `<div class="nt2">
+    ${ntHeroHtml()}
+    <div class="nt2-wrap">
+      ${list.length ? `<div class="fq2-box nt2-list">${list.slice(0, show).map((n) => `<a class="nt2-row" href="#/info/notices/${encodeURIComponent(n.id)}"><span class="nt2-t"><b>${escapeHtml(noticeTxt(n, "title"))}</b><small>${ntDate(n)}</small></span>${GO}</a>`).join("")}</div>`
+        : `<div class="fq2-box nt2-empty">${infoL("등록된 공지가 없습니다.", "No notices yet.", "暂无公告。")}</div>`}
+      ${list.length > show ? `<div class="nt2-more"><button type="button" class="d-btn-outline btn-m js-nt-more">${infoL("더 보기", "Show more", "查看更多")} (${show}/${list.length})</button></div>` : ""}
+    </div>
+  </div>`;
+  app.querySelector(".js-nt-more")?.addEventListener("click", () => { uiState.ntShow = show + NT_PAGE; const y = window.scrollY; renderNoticeList(app); window.scrollTo(0, y); });
+}
+/** 공지 상세 — 같은 띠 배너 · 흰 상자 안 제목 · 날짜 · 구분선 · 본문(이미지 포함 긴 글) · [목록으로] (라이브 상세 구성 · PO 12-01) */
+function renderNoticeDetail(app, id) {
+  const n = visibleNoticesF().find((x) => x.id === id);
+  if (!n) { location.replace("#/info/notices"); return; }
+  window.scrollTo(0, 0);
+  app.innerHTML = `<div class="nt2">
+    ${ntHeroHtml()}
+    <div class="nt2-wrap">
+      <article class="fq2-box nt2-card">
+        <div class="nt2-head"><h2>${escapeHtml(noticeTxt(n, "title"))}</h2><small>${ntDate(n)}</small></div>
+        <div class="nt2-body">${noticeTxt(n, "body")}</div>
+      </article>
+      <div class="nt2-foot"><a class="d-btn-outline btn-m" href="#/info/notices">${infoL("목록으로", "Back to list", "返回列表")}</a></div>
+    </div>
+  </div>`;
+}
+/** 공지 띠 배너 — FAQ 머리와 같은 틀(어두운 보라 · 가운데 정렬 · 작은 머리글 없음 PO 12-01) · 목록·상세 공통 */
+function ntHeroHtml() {
+  return `<section class="fq2-hero nt2-hero"><div class="fq2-hero-in">
+      <h1 class="faq-title">${infoL("공지사항", "Notices", "公告")}</h1>
+      <p class="nt2-lead">${infoL("HIGH1의 공지와 서비스 소식을 확인하세요.", "Check current HIGH1 announcements and service updates.", "查看 HIGH1 最新公告与服务更新。")}</p>
+    </div></section>`;
+}
+/* ═══ 공지 팝업 (PO 11-30 · 개발환경 기능을 프로토에 새로 구현 · 디자인은 약관 팝업 틀) ═══
+ *  - 조건: 게시 중 + 어드민 「팝업 사용」 + 대상 페이지(main 메인 · search 검색결과/목록 · property 숙소 상세 레이어)
+ *  - 여러 건: 한 장씩 넘김(1 / N · ‹ ›) · [자세히 보기] = 공지 상세로
+ *  - 「24시간 동안 보지 않기」 체크 후 닫으면 그 공지는 24시간 숨김(브라우저 저장) · 체크 없이 닫으면 이번 방문 동안만 숨김
+ *  - PC = 가운데 상자 · 휴대폰 = 아래에서 올라오는 시트 (개발환경과 같은 배치) */
+const NT_HIDE_KEY = "high1_notice_popup_hide_v1";
+function ntHideMap() { try { return JSON.parse(localStorage.getItem(NT_HIDE_KEY) || "{}") || {}; } catch (e) { return {}; } }
+function ntPopupKey(parts) {
+  if (uiState.placeLayer && uiState.placeLayer.open) return "property";
+  if (!parts[0]) return "main";
+  if (parts[0] === "search" || parts[0] === "bridge") return "search";
+  return "";
+}
+function renderNoticePopup(parts) {
+  let root = document.getElementById("ntPopRoot");
+  const key = ntPopupKey(parts);
+  if (!uiState.ntPopClosed) uiState.ntPopClosed = {};
+  const hide = ntHideMap(); const now = Date.now();
+  const list = key && !uiState.ntPopClosed[key] ? visibleNoticesF().filter((n) => n.popup_enabled && (n.target_pages || []).includes(key) && !(hide[n.id] && hide[n.id].until > now && (hide[n.id].v || 1) === (n.version || 1))) : [];
+  if (!list.length) { if (root) root.remove(); return; }
+  if (!root) { root = document.createElement("div"); root.id = "ntPopRoot"; document.body.appendChild(root); }
+  if (root.dataset.key !== key) { root.dataset.key = key; uiState.ntPopIdx = 0; }
+  const i = Math.min(uiState.ntPopIdx || 0, list.length - 1); const n = list[i];
+  const ARR = (d) => `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  root.innerHTML = `<div class="ntp-dim"></div>
+    <div class="ntp" role="dialog" aria-modal="true" aria-labelledby="ntpTitle">
+      <div class="ntp-h"><h2>${infoL("공지사항", "Notice", "公告")}</h2><button type="button" class="ntp-x js-ntp-close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
+      <article class="ntp-card">
+        <small class="ntp-date">${ntDate(n)}</small>
+        <h3 id="ntpTitle">${escapeHtml(noticeTxt(n, "title"))}</h3>
+        <div class="ntp-body">${noticeTxt(n, "body")}</div>
+        <a class="ntp-more js-ntp-more" href="#/info/notices/${encodeURIComponent(n.id)}">${infoL("자세히 보기", "View more", "查看详情")} ${ARR("M7.9 5l5 5-5 5")}</a>
+      </article>
+      <div class="ntp-f">
+        <label class="ntp-hide"><input type="checkbox" id="ntpHide"> <span>${infoL("24시간 동안 보지 않기", "Do not show for 24 hours", "24小时内不再显示")}</span></label>
+        ${list.length > 1 ? `<div class="ntp-pager"><button type="button" class="js-ntp-nav" data-d="-1" aria-label="Previous" ${i === 0 ? "disabled" : ""}>${ARR("M12.1 5l-5 5 5 5")}</button><span>${i + 1} / ${list.length}</span><button type="button" class="js-ntp-nav" data-d="1" aria-label="Next" ${i === list.length - 1 ? "disabled" : ""}>${ARR("M7.9 5l5 5-5 5")}</button></div>` : ""}
+      </div>
+    </div>`;
+  const close = () => {
+    if (root.querySelector("#ntpHide")?.checked) { const m = ntHideMap(); list.forEach((x) => { m[x.id] = { until: Date.now() + 24 * 3600 * 1000, v: x.version || 1 }; }); try { localStorage.setItem(NT_HIDE_KEY, JSON.stringify(m)); } catch (e) {} }
+    uiState.ntPopClosed[key] = true; root.remove();
+  };
+  root.querySelector(".js-ntp-close").addEventListener("click", close);
+  root.querySelector(".ntp-dim").addEventListener("click", close);
+  root.querySelector(".js-ntp-more").addEventListener("click", () => { uiState.ntPopClosed[key] = true; root.remove(); });
+  root.querySelectorAll(".js-ntp-nav").forEach((b) => b.addEventListener("click", () => { uiState.ntPopIdx = i + Number(b.dataset.d); renderNoticePopup(parts); }));
+}
+/* 숙소 상세 레이어가 열릴 때도 「숙소 상세」 대상 공지 팝업 확인 */
+{ const _rpl = renderPlaceLayer; renderPlaceLayer = function () { _rpl.apply(this, arguments); try { renderNoticePopup(parseHash().parts); } catch (e) {} }; }
+/* 플로팅 가이드 버튼 — 숨김: 숙소 #/booking·#/payment · 티켓 #/ticket/checkout · 투어 #/tour/booking·#/tour/payment */
+let infoFabOpen = false;
+let infoFabIntro = false;
+function infoFabIntroDone() { try { if (localStorage.getItem("high1_fab_intro_v1")) return true; localStorage.setItem("high1_fab_intro_v1", "1"); } catch (e) {} return false; }
+function infoFabHidden(parts) {
+  return parts[0] === "booking" || parts[0] === "payment" || (parts[0] === "ticket" && (parts[1] === "checkout" || parts[1] === "payment")) || (parts[0] === "tour" && (parts[1] === "booking" || parts[1] === "payment"));
+}
+function renderInfoFab() {
+  let root = document.getElementById("infoFab");
+  if (!root) {
+    root = document.createElement("div"); root.id = "infoFab"; document.body.appendChild(root);
+    root.addEventListener("click", (e) => {
+      infoFabIntro = false;
+      if (e.target.closest(".ifab-btn")) { infoFabOpen = !infoFabOpen; renderInfoFab(); return; }
+      if (e.target.closest(".ifab-item") || e.target.closest(".ifab-dim")) { infoFabOpen = false; renderInfoFab(); }
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && infoFabOpen) { infoFabOpen = false; renderInfoFab(); } });
+  }
+  const { parts } = parseHash();
+  if (infoFabHidden(parts)) { infoFabOpen = false; infoFabIntro = false; root.innerHTML = ""; return; }
+  if (!infoFabOpen && !infoFabIntroDone()) { // 처음 방문 1회: 3초 펼쳐 보여 주고 자동 접힘(어둡게 하지 않음)
+    infoFabOpen = true; infoFabIntro = true;
+    setTimeout(() => { if (infoFabIntro) { infoFabIntro = false; infoFabOpen = false; renderInfoFab(); } }, 3000);
+  }
+  const item = (href, ico, label) => `<a class="ifab-item" href="${href}"><span class="ifab-lab">${label}</span><span class="ifab-ico" aria-hidden="true">${ico}</span></a>`;
+  const MAP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>';
+  const BUS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 11h16M7 17v3M17 17v3"/><circle cx="8" cy="14" r=".8" fill="currentColor"/><circle cx="16" cy="14" r=".8" fill="currentColor"/></svg>';
+  const FAQ = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>';
+  root.innerHTML = `
+    ${infoFabOpen && !infoFabIntro ? '<div class="ifab-dim"></div>' : ""}
+    <div class="ifab ${infoFabOpen ? "open" : ""}">
+      ${infoFabOpen ? `<div class="ifab-list">
+        ${item("#/info/resort-map", MAP, infoL("리조트 지도", "Resort Map", "度假村地图"))}
+        ${item("#/info/shuttle-bus", BUS, infoL("셔틀버스", "Shuttle Bus", "班车"))}
+        ${item("#/faq", FAQ, "FAQ")}
+      </div>` : ""}
+      <button type="button" class="ifab-btn" aria-expanded="${infoFabOpen}" aria-label="${infoFabOpen ? "Close guide" : "Guide"}">${infoFabOpen ? '<span class="ifab-x">✕</span>' : '<svg class="ifab-cmp" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span class="ifab-txt">' + infoL("가이드", "Guide", "指南") + '</span><span class="ifab-caret" aria-hidden="true">▴</span>'}</button>
+    </div>`;
+}
+
 function render() {
   const app = document.getElementById("app");
   if (!app) return;
 
   document.documentElement.lang = uiState.lang;
   const langSel = document.getElementById("langSelect");
-  if (langSel && langSel.value !== uiState.lang) langSel.value = uiState.lang;
+  const langOpt = uiState.lang === "zh" && localStorage.getItem("high1_front_lang_opt") === "zht" ? "zht" : uiState.lang; // 繁體中文 = 내부 zh(번역은 개발사)
+  if (langSel && langSel.value !== langOpt) langSel.value = langOpt;
   renderTicketGnb();
+  renderTourGnb();
   renderAuthGnb();
+  renderLangUi();
 
   if (window.__heroTimer) { clearInterval(window.__heroTimer); window.__heroTimer = null; }
   if (window.__holdTimer) { clearInterval(window.__holdTimer); window.__holdTimer = null; }
@@ -3485,12 +6383,22 @@ function render() {
     uiState.ticketModal.open = false;
   }
   uiState._lastHash = path;
+  uiState._routeEntered = prevPath !== path; // 해시가 바뀐 진입인지(같은 화면 재렌더 = false)
   // 다른 페이지 → 메인(#/) 진입 시 검색바 도메인 숙소 기본. (메인 내 재렌더·언어토글에선 유지)
   if (parts[0] !== "ticket" && parts[0] !== "search" && parts[0] !== "bridge" && prevPath !== undefined && prevPath !== path) uiState.searchDomain = "acc";
 
-  if (parts[0] === "ticket") {
+  if (parts[0] === "tour") { // 투어(2026-09-30) — #/tour/cat/:id · #/tour/p/:id · #/tour/booking → payment → done
+    if (parts[1] === "cat") renderTourCategory(app, decodeURIComponent(parts[2] || ""));
+    else if (parts[1] === "p") renderTourDetail(app, decodeURIComponent(parts[2] || ""));
+    else if (parts[1] === "booking") renderTourBooking(app);
+    else if (parts[1] === "payment") renderTourPayment(app);
+    else if (parts[1] === "done") renderTourDone(app);
+    else if (parts[1] === "search") renderTourSearch(app);
+    else location.replace("#/");
+  } else if (parts[0] === "ticket") {
     if (parts[1] === "bridge") renderTicketBridge(app, decodeURIComponent(parts[2] || ""));
     else if (parts[1] === "checkout") renderTicketCheckout(app);
+    else if (parts[1] === "payment") renderTicketPayment(app);
     else if (parts[1] === "done") renderTicketDone(app);
     else renderTicketSearch(app);
   } else if (parts[0] === "bridge") {
@@ -3507,6 +6415,15 @@ function render() {
     renderPayment(app);
   } else if (parts[0] === "booking-done") {
     renderBookingDone(app);
+  } else if (parts[0] === "faq") {
+    renderFaqPage(app);
+  } else if (parts[0] === "info") { // Info(2026-10-26) — #/info/cs · #/info/notices · #/info/notices/:id
+    if (parts[1] === "cs") renderCsCenter(app);
+    else if (parts[1] === "resort-map") renderInfoFrame(app, "resort-map", "Resort Map");
+    else if (parts[1] === "shuttle-bus") renderInfoFrame(app, "shuttle-prototype", "Shuttle Bus");
+    else if (parts[1] === "notices" && parts[2]) renderNoticeDetail(app, decodeURIComponent(parts[2]));
+    else if (parts[1] === "notices") renderNoticeList(app);
+    else location.replace("#/info/cs");
   } else if (parts[0] === "mypage") {
     renderMyPage(app, parts);
   } else {
@@ -3516,11 +6433,16 @@ function render() {
   renderPlaceLayer();
   renderRoomDetailModal();
   renderTicketModal();
+  renderInfoFab();
+  renderNoticePopup(parts);
 }
 
 /* ─── Init ─── */
 window.addEventListener("DOMContentLoaded", () => {
   ensureTicketFrontSeed();
+  ensureDemoTicketOrder();
+  ensureFaqSeedFront();
+  ensureNoticeSeedF();
   document.getElementById("placeLayerClose")?.addEventListener("click", () => {
     uiState.placeLayer.open = false;
     renderPlaceLayer();
@@ -3539,7 +6461,8 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("langSelect")?.addEventListener("change", (e) => {
     const v = e.target.value;
-    uiState.lang = ["en", "zh", "ko"].includes(v) ? v : "ko";
+    localStorage.setItem("high1_front_lang_opt", v);
+    uiState.lang = v === "zht" ? "zh" : ["en", "zh", "ko"].includes(v) ? v : "ko";
     localStorage.setItem("high1_front_v02_lang", uiState.lang);
     render();
   });
@@ -3552,7 +6475,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const a = e.target.closest("a[data-my]"); if (!a) return;
     const menu = a.getAttribute("data-my");
     if (menu === "logout") {
-      if (currentUser() && confirm("로그아웃 하시겠습니까?")) { logout(); location.hash = "#/"; render(); }
+      if (currentUser()) uiConfirm(uiState.lang === "ko" ? "로그아웃 하시겠습니까?" : "Do you want to log out?", uiState.lang === "ko" ? "로그아웃" : "Log out", () => { logout(); location.hash = "#/"; render(); });
       return;
     }
     if (menu === "bookings") { // 나의 예약 목록
@@ -3565,27 +6488,52 @@ window.addEventListener("DOMContentLoaded", () => {
       location.hash = "#/mypage/profile";
       return;
     }
+    if (menu === "faq") { // FAQ — 공개(로그인 불필요)
+      location.hash = "#/faq";
+      return;
+    }
     if (!currentUser()) { // 비로그인 → 로그인 페이지로 유도
       uiState.auth = { step: "email", email: DEMO_LOGIN.email, isNew: false, next: "#/", err: "" };
       location.hash = "#/login";
       return;
     }
     // 로그인 상태 — Event·CS는 후속 단계 예정
-    alert("마이페이지 '" + a.textContent.trim() + "'는 준비 중입니다.");
+    uiAlert("마이페이지 '" + a.textContent.trim() + "'는 준비 중입니다.");
   });
   // 팝오버(캘린더·인원) 바깥 클릭 시 닫힘 — 메인·검색결과·브릿지
   document.addEventListener("click", (e) => {
     const { parts } = parseHash();
     let changed = false;
-    if (uiState.paxOpen && !e.target.closest(".pax-wrap")) { uiState.paxOpen = false; changed = true; }
-    if (uiState.calOpen && !e.target.closest(".cal-wrap")) { uiState.calOpen = false; changed = true; }
+    if (uiState.paxOpen && !e.target.closest(".pax-wrap")) { uiState.paxOpen = false; uiState.paxTmp = null; changed = true; }
+    if (uiState.calOpen && !e.target.closest(".cal-wrap")) { uiState.calOpen = false; uiState.calTmp = null; changed = true; }
+    if (changed) { document.documentElement.style.overflow = ""; document.body.classList.remove("d-ov-open"); }
     if (changed) {
       const app = document.getElementById("app"); if (!app) return;
       if (parts[0] === "bridge") renderBridge(app, parts[1] === "CONDO" ? "CONDO" : "HOTEL");
       else if (parts[0] === "search") renderSearch(app);
+      else if (parts[0] === "ticket" || parts[0] === "tour") render();
       else renderMain(app);
     }
   });
+  // 적응형 — 모바일(767px 이하) 햄버거 메뉴 (2026-11-26 적응형 전환)
+  wireGnbD();
+  wireLangUi();
+  ["signinBtnM", "signinBtnD"].forEach((id) => document.getElementById(id)?.addEventListener("click", () => document.getElementById("signinBtn")?.click()));
+  document.getElementById("logoutBtnD")?.addEventListener("click", () => document.getElementById("myLogout")?.click()); // 같은 로그아웃 동작
+  const mNav = (open) => {
+    document.body.classList.toggle("m-nav-open", open); document.getElementById("mNavBtn")?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) { // PO 11-27: 로그인 시 My page를 펼친 채 맨 위 · 나머지 메뉴는 닫힘
+      document.querySelectorAll(".topbar .gnb-acc.open").forEach((x) => { x.classList.remove("open"); x.querySelector(".gnb-acc-btn")?.setAttribute("aria-expanded", "false"); });
+      // 메뉴판을 연 클릭이 「바깥 클릭 = 닫기」에 걸리지 않게 다음 차례에 펼침
+      if (currentUser()) setTimeout(() => { const my = document.getElementById("myNav"); my?.classList.add("open"); my?.querySelector(".gnb-acc-btn")?.setAttribute("aria-expanded", "true"); }, 0);
+    }
+  };
+  document.getElementById("mNavBtn")?.addEventListener("click", () => mNav(!document.body.classList.contains("m-nav-open")));
+  document.getElementById("mNavClose")?.addEventListener("click", () => mNav(false));
+  document.getElementById("mHome")?.addEventListener("click", () => mNav(false)); // 메뉴판 머리 「⌂ Home」 = 홈으로 + 메뉴판 닫기 (PO 11-30)
+  document.getElementById("mNavBack")?.addEventListener("click", () => mNav(false));
+  document.querySelector(".topbar-right")?.addEventListener("click", (e) => { if (e.target.closest(".gnb-acc-menu a, .signin-btn")) mNav(false); });
+  window.addEventListener("hashchange", () => mNav(false));
   window.addEventListener("hashchange", render);
   render();
 });

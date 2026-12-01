@@ -53,9 +53,51 @@
   <div class="card">
     <div class="card-title">더미 데이터</div>
     <div class="row">
-      <button class="btn-primary" id="btnSeed">✓ 전체 더미 주입 (숙소·객실·상품·공통·화면·마진 + 티켓)</button>
+      <button class="btn-primary" id="btnSeed">✓ 전체 더미 주입 (숙소·객실·상품·공통·화면·마진 + 티켓 + 투어)</button>
       <button class="btn-reset" id="btnReset">전체 초기화</button>
     </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">화면관리만 다시 넣기 (디자인 D안 · 2026-11-27)</div>
+    <div class="row">
+      <button class="btn-backup" id="btnScreenSeed">🖼 화면관리만 다시 넣기 (히어로 · 추천 섹션 · D안 사진)</button>
+    </div>
+    <p style="font-size:12px;color:#6b6b6b;margin:10px 0 0;line-height:1.7">
+      <b>히어로 · 추천 섹션을 이 시드 값으로 바꾸고</b>, 시드에 있는 객실 · 티켓 · 투어 · 패키지의 <b>사진만</b> D안 사진으로 바꿉니다.<br>
+      숙소 · 상품 · 가격 · 예약 · 회원 데이터는 그대로 둡니다. 직접 만든 히어로 · 추천 섹션은 지워집니다(필요하면 먼저 [백업]).<br>
+      어드민과 프런트는 같은 저장소를 쓰므로 한 번 넣으면 양쪽에 함께 반영됩니다.
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">패키지 상품 더미 (룸온리 + 티켓 · 2026-11-25)</div>
+    <div class="row">
+      <button class="btn-backup" id="btnNrSeed">🚫 환불불가 상품만 추가 — 하이원 팰리스 스탠다드 트윈 (기존 데이터 유지)</button>
+      <button class="btn-backup" id="btnPkgSeed">📦 패키지 상품만 추가 (기존 데이터 유지)</button>
+      <button class="btn-backup" id="btnPkgResvSeed">🧾 패키지 예약 더미 추가 — 시나리오 9건 (기존 데이터 유지)</button>
+    </div>
+    <p style="font-size:12px;color:#6b6b6b;margin:10px 0 0;line-height:1.7">
+      패키지 상품 3개를 <b>추가만</b> 합니다. 숙소·객실·상품·티켓·예약 등 기존 데이터는 건드리지 않습니다. 같은 패키지가 이미 있으면 건너뜁니다.<br>
+      · 하이원팰리스 스탠다드 트윈 + 스키(리프트권 성수기 · 장비렌탈 4시간, 렌탈 한도 2장)<br>
+      · 마운틴콘도 스탠다드 + 워터월드(겨울 성수기 · 비수기, 한도 4장)<br>
+      · 밸리콘도 스탠다드 + 케이블카 · 한국식 사우나<br>
+      무료취소 = 체크인 3일 전 기준(4일 전 23:59까지 무료) · 컷오프 3 · 티켓 마진 = 상속. 객실·티켓 상품이 먼저 있어야 합니다(없으면 [전체 더미 주입]).<br>
+      <b>패키지 예약 더미 9건</b>(데모 계정 demo@high1.com) — ① 예정·무료취소 기간 ② 예정·환불불가 기간 ③ 투숙 중·티켓 일부 사용 ④ 투숙 전·티켓 먼저 사용(취소 불가) ⑤ 지난·티켓 전부 사용 ⑥ 지난·티켓 미사용(계속 사용 가능) ⑦ 무료취소 기간 고객 취소 ⑧ 환불불가 기간 고객 취소 ⑨ 하이원 쿠폰 등록 확인 실패[가정]. 각 예약의 관리자 메모에 시나리오 설명이 있습니다.
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">투어 더미 (S19 — 상품·옵션·날짜별 요금·데모 예약)</div>
+    <div class="row">
+      <button class="btn-backup" id="btnTourSeed">투어만 재주입 (숙소·티켓 데이터 유지)</button>
+    </div>
+    <p style="font-size:12px;color:#6b6b6b;margin:10px 0 0;line-height:1.7">
+      스키 데일리 투어(조인 · 옵션 A~D) · 프라이빗 투어(옵션 A·B) · 카테고리 · 날짜별 요금 · 데모 예약 15건(조인 9 · 프라이빗 6)을 주입합니다. 어드민 시드(v10)와 같은 내용입니다.<br>
+      <b>데모 상품·예약을 처음 상태로 되돌리는 버튼입니다</b> — 어드민에서 고친 데모 상품·예약도 초기값으로 돌아갑니다. (어드민이 새 버전을 자동 반영할 때는 <b>없는 항목만 추가</b>하고 고친 내용은 그대로 둡니다.)<br>
+      <b>직접 만든 투어 상품·카테고리와 실제 예약(데모 아님)은 지우지 않습니다.</b> 데모 데이터만 초기값으로 되돌립니다.<br>
+      → 어드민을 먼저 열지 않아도 프런트(PC)·모바일에서 투어가 보입니다.
+    </p>
   </div>
 
   <div class="card">
@@ -66,7 +108,7 @@
     <div style="font-size:11px;color:#888;margin-top:4px;line-height:1.6">전부미사용 · 일부사용 · 전부사용완료 · 부분취소 · 3상태혼합 · 취소완료 · 사용기간만료 · 단일대량 (국가 KR/CN/JP/US/TW/HK/TH/SG)</div>
     <p style="font-size:12px;color:#6b6b6b;margin:10px 0 0;line-height:1.7">
       프런트에서 <b>먼저 로그인</b>한 뒤 이 버튼을 누르면 <b>로그인 계정으로</b> 데모 주문 1건이 생성됩니다.<br>
-      구성: 스키 리프트 종일권(대인 2·소인 1) + 장비렌탈(대인 1) — 이 중 <b>대인 1장 = 사용완료(USED)</b>.<br>
+      구성 예: 성수기 리프트(4시간·종일) + 4시간 렌탈(성인·아동) 등 — 레벨 다중선택 상품 기준. 사용완료(USED)·취소(CANCELLED) 혼합 케이스 포함.<br>
       → 마이페이지 주문 상세에서 <b>사용완료 쿠폰은 취소 대상에서 제외</b>(취소·환불 불가), 미사용만 부분취소되는 걸 확인.
     </p>
   </div>
@@ -80,6 +122,8 @@
     </div>
   </div>
 
+     v0.8.23 (2026-11-30) — 환불불가 상품 1개(하이원 팰리스 스탠다드 트윈 · prod-h1-4) 추가 + [환불불가 상품만 추가] 버튼
+     v0.8.22 (2026-11-27) — [화면관리만 다시 넣기] 버튼: 히어로·추천 섹션 교체 + 시드 객실·티켓·투어·패키지 사진만 D안으로 (숙소·상품·예약 데이터 유지)
   <div id="results"></div>
 
   <div class="links">
@@ -90,8 +134,32 @@
 
 <script>
 /* ═══════════════════════════════════════════════════════════
-   High1 Seed v0.8.2 — 데이터 모델 기준: 통합 개발 스펙 v1.0
+   High1 Seed v0.8.13 — 데이터 모델 기준: 통합 개발 스펙 v1.0
    변경이력:
+     v0.8.21 (2026-11-27) — 디자인 D안: 추천 섹션을 1개(패키지) · 2개(투어) · 3개(스키 티켓) · 4개 이상(숙소 탭) 확인용으로 다시 구성 · 예전 섹션 3개는 비노출 · 히어로 문구 D안 · 객실·티켓·투어·패키지 썸네일을 D안 사진(assets/d)으로
+     v0.8.20 (2026-11-27) — 패키지 예약 더미의 티켓 판매가를 새 공식(입금가 ÷ (1 − 마진율), 10원 올림)으로 계산 (통합정책서 4.1)
+     v0.8.19 (2026-11-26) — 패키지 예약 더미에 demo 표시(로그인 이메일과 무관하게 마이페이지 노출)
+     v0.8.18 (2026-11-26) — 패키지 더미 10개 추가(PK-0004~0013 · 객실 12개 전부 패키지 1개 이상 · 팰리스 스탠다드 트윈 2개 · 티켓 1~4종 · 썸네일 5개 · ZH 설명 1개)
+     v0.8.17 (2026-11-26) — 패키지 더미에 패키지 전용 정보(썸네일 1개 · 설명 · 안내 · 정책 EN) 추가
+     v0.8.16 (2026-11-26) — 추천 섹션 v2 더미 2개 추가(패키지 수동 · 숙소·티켓·투어 자동+탭). 이전 방식 섹션 2개는 그대로
+     v0.8.13 (2026-10-26) — TOUR_SEED v11: 투어 카테고리 Day Tour(tcat_day) · Private Tour(tcat_private) 2개(구 Ski·Water Park·Golf·Casino 삭제) · 데모 상품 연결 변경
+     v0.8.12 (2026-10-13) — TOUR_SEED: 프라이빗 데모 예약 도착 정보를 장소 직접 입력값으로(출발 장소와 동일 체크 삭제 반영) · 데모 안내 문구 정정
+     v0.8.11 (2026-10-13) — [투어만 재주입] = 데모 초기화(확인창 · 안내 문구 갱신). 어드민 자동 반영은 없는 항목만 추가
+     v0.8.10 (2026-10-13) — TOUR_SEED v10: 프라이빗 데모 예약 6건(확정 4 · 부분취소 1 · 취소 1 / 고객 지정·지정 장소 출발 / 도착 동일·다른 장소). 어드민 v10과 동일
+     v0.8.9 (2026-10-13) — TOUR_SEED v9: 프라이빗 도착지 '고객 지정'(시각 없음) · 출발 1곳(단일 값) · 도착 안내 문구(arr_notice) · 데모 예약 pickup_custom/dropoff_custom 단일 값. 어드민 tourSeedData v9와 동일
+     v0.8.8 (2026-10-13) — TOUR_SEED v8: 프라이빗 데모 상품(tprd_high1_ski_private · 출발지 유형 '고객 지정' 픽업 가능 시간) + 프라이빗 데모 예약 1건(pickup_custom 2곳). 어드민 tourSeedData v8과 동일
+     v0.8.7 (2026-10-01) — TOUR_SEED 이미지 구조 변경: ~~thumb_pc·thumb_mo·hero_pc·hero_mo·gallery~~ → images.pc[] · images.mo[]
+                          (각 최대 10장 · 1번 = 대표 · 썸네일 겸용 · PO). 어드민 시드와 동일하게 재추출.
+     v0.8.6 (2026-10-01) — 투어 더미 주입(T-19 · PO): TOUR_SEED(어드민 tourSeedData v7과 동일 — 카테고리 4 ·
+                          상품 1 · 옵션 4 · 날짜별 요금 · 데모 예약 9건, 예약 시점 입금가·마진 포함) ·
+                          [전체 더미 주입]에 포함 + [투어만 재주입] 버튼. seed_ver=7 → 어드민 자동 시드와 충돌 없음.
+                          병합 규칙 = 어드민 ensureTourStores와 동일(tcat_/tprd_·데모 예약만 교체, 사용자 데이터 보존).
+     v0.8.5 (2026-09-30) — 전체 초기화·백업 대상에 투어 키 5종 추가(high1_tour_categories_v1·products_v1·
+                          rates_v1·orders_v1·seed_ver). 투어 콘텐츠는 어드민 진입 시 자동 시드.
+     v0.8.4 (2026-09-23) — [전체 더미 주입]에 FAQ 콘텐츠 직접 주입 추가(faqSeedData: 카테고리 15·Q&A 24·
+                          고정 6·더미이미지, 앱 app.js와 동일). seed_ver=2 설정. → seed-data.html 단독으로 FAQ까지 완결.
+     v0.8.3 (2026-09-23) — 전체 초기화·백업 대상에 FAQ 키 3종 추가(high1_faq_categories_v1·
+                          _items_v1·_seed_ver).
      v0.8.2 (2026-08-31) — seedAll에 데모 계정(demo@high1.com/demo) + 숙소 예약 5건
                           (외국인·예약완료·demo플래그) 주입 추가. 어드민 S10·프런트 나의예약 공유.
      v0.8.1 (2026-08-31) — 데모 티켓 주문을 8건 다양한 케이스로 확장(buildDemoTicketOrders).
@@ -119,6 +187,10 @@ const KEYS = [
   // 티켓 도메인
   "high1_ticket_categories_v1", "high1_coupon_specs_v1", "high1_ticket_products_v1",
   "high1_ticket_margin_master_v1", "high1_ticket_upload_history_v1", "high1_ticket_seed_ver",
+  // FAQ 도메인 — 콘텐츠는 앱(어드민/프런트/모바일) 진입 시 자동 시드(faqSeedData). 여기선 초기화·백업 대상 키만 관리(A안).
+  "high1_faq_categories_v1", "high1_faq_items_v1", "high1_faq_seed_ver",
+  // 투어 도메인 — 콘텐츠는 어드민 진입 시 자동 시드(tourSeedData). 여기선 초기화·백업 대상 키만 관리(2026-09-30)
+  "high1_tour_categories_v1", "high1_tour_products_v1", "high1_tour_rates_v1", "high1_tour_orders_v1", "high1_tour_seed_ver",
 ];
 const NOW = new Date().toISOString();
 
@@ -140,7 +212,13 @@ function svgImg(label, c1, c2) {
 const IMG_HOTEL = svgImg("HOTEL", "#3b4a6b", "#1a1f2e");
 const IMG_CONDO = svgImg("CONDO", "#4c5b8c", "#2b3550");
 const IMG_ROOM  = svgImg("ROOM",  "#7c8aa5", "#4a5670");
-const IMG_HERO1 = svgImg("High1 Resort — Winter", "#1e3a5f", "#0e1b2e");
+const IMG_HERO1 = "assets/d/hero-1.png"; // 디자인 D안 히어로 (11-27)
+const D_ROOM_IMG = { "place-h1": ["assets/d/stay-3.png", "assets/d/stay-4.png", "assets/d/stay-1.png"], "place-h2": ["assets/d/stay-1.png", "assets/d/stay-2.png"],
+  "place-c1": ["assets/d/condo-1.png", "assets/d/stay-2.png"], "place-c2": ["assets/d/stay-1.png", "assets/d/condo-4.png"], "place-c3": ["assets/d/condo-4.png", "assets/d/stay-3.png", "assets/d/condo-1.png"] };
+const _dRoomN = {};
+function dRoomImg(place_id) { const a = D_ROOM_IMG[place_id]; if (!a) return null; const i = (_dRoomN[place_id] = (_dRoomN[place_id] || 0) + 1) - 1; return a[i % a.length]; }
+const D_TICKET_IMG = { "PR-T0001": "assets/d/ticket-1.png", "PR-T0002": "assets/d/ticket-3.png", "PR-T0003": "assets/d/ticket-5.png", "PR-T0004": "assets/d/ticket-2.png", "PR-T0005": "assets/d/ticket-2.png", "PR-T0006": "assets/d/ticket-2.png", "PR-T0010": "assets/d/ticket-4.png" };
+const D_TOUR_IMG = { tprd_high1_ski_day: "assets/d/tour-ski.png", tprd_high1_ski_private: "assets/d/tour-van.png" };
 const IMG_HERO2 = svgImg("High1 Resort — Summer", "#2f6b4f", "#123524");
 
 /* ═══ 공통관리 — 시설 카테고리 / 시설 ═══ */
@@ -251,7 +329,7 @@ function room(id, code, place_id, rm_typ_cd, name, name_en, room_type_id, beds, 
     visibility: "SHOW",
     guide_html_en: "<p>Free Wi-Fi. Mountain view. Non-smoking room.</p>", guide_html_zh: "",
     policy_html_en: "<p>Check-out 11:00. Extra charges paid on site.</p>", policy_html_zh: "",
-    image_meta: [{ data_url: IMG_ROOM }],             // 대표 이미지 1장
+    image_meta: [{ data_url: dRoomImg(place_id) || IMG_ROOM }], // 대표 이미지 1장 (디자인 D안 사진 · 11-27)
     inventory: [],                                    // 주입 시점 생성(오늘 기준)
     created_at: NOW, updated_at: NOW, updated_by: "seed v0.6",
   };
@@ -309,6 +387,8 @@ const PRODUCTS = [
   product("prod-h1-1","PR-0001","room-h1-1","Standard Twin Room Only","2 single beds, mountain view. Ideal for 2 guests.","FREE_N_DAYS",3),
   product("prod-h1-2","PR-0002","room-h1-2","Deluxe King Room Only","King bed with panoramic mountain view.","FREE_N_DAYS",3),
   product("prod-h1-3","PR-0007","room-h1-3","Palace Suite Room Only","62sqm suite with living area and premium amenities.","FREE_N_DAYS",5),
+  // 환불불가 확인용 (PO 11-30) — 홈·검색에서 먼저 보이는 팰리스에 1개
+  Object.assign(product("prod-h1-4","PR-0013","room-h1-1","Standard Twin Non-refundable","Standard Twin room. This rate cannot be cancelled or refunded.","NON_REFUNDABLE",0), { name_ko: "스탠다드 트윈 환불불가" }),
   // 컨벤션타워
   product("prod-h2-1","PR-0003","room-h2-1","Convention Deluxe Room Only","Double + single bed. Great for small families.","NON_REFUNDABLE",0),
   product("prod-h2-2","PR-0008","room-h2-2","Convention Twin Room Only","2 single beds near the convention center.","FREE_N_DAYS",3),
@@ -330,27 +410,53 @@ const MARGIN_MASTER = {};
 
 /* ═══ 화면관리 — 히어로 2 + 추천 섹션 1 ═══ */
 const MAIN_HERO = [
-  { id:"hero-1", media_type:"image", pc_image:IMG_HERO1, subtitle_ko:"", subtitle_en:"Escape to the mountains",
-    title_ko:"", title_en:"High1 Resort\nWinter Getaway", cta_use:false, cta_url:"", cta_label_ko:"", cta_label_en:"",
+  { id:"hero-1", media_type:"image", pc_image:IMG_HERO1, subtitle_ko:"교통부터 스키 강습까지 한 번에!", subtitle_en:"From transportation to ski lessons, all in one place!",
+    title_ko:"하이원 스키 투어 오픈!", title_en:"High1 Ski Tour Now Open!", cta_use:true, cta_url:"#/tour/p/tprd_high1_ski_day", cta_label_ko:"투어 예약하기", cta_label_en:"Book a tour",
     period_start:"", period_end:"", force_off:false, order:0 },
-  { id:"hero-2", media_type:"image", pc_image:IMG_HERO2, subtitle_ko:"", subtitle_en:"Cool summer stay",
-    title_ko:"", title_en:"High1 Resort\nSummer Escape", cta_use:false, cta_url:"", cta_label_ko:"", cta_label_en:"",
+  { id:"hero-2", media_type:"image", pc_image:"assets/d/tour-ski.png", subtitle_ko:"리프트권 · 장비 대여를 미리 예약하세요", subtitle_en:"Book lift passes and rentals in advance",
+    title_ko:"하이원 스키 시즌", title_en:"High1 Ski Season", cta_use:true, cta_url:"#/ticket/search", cta_label_ko:"티켓 보기", cta_label_en:"See tickets",
     period_start:"", period_end:"", force_off:false, order:1 },
 ];
 const MAIN_HERO_CFG = { autoplay: true, interval_sec: 5 };
 const MAIN_SECTION = [
+  // 디자인 D안 확인용 (PO 11-27): 상품 수 1개 = 큰 타일 1장 · 2개 = 큰 타일 2장 · 3개 이상 = 세로형 카드
+  { id:"sec_d_tour2", v:2, title_ko:"하이원 데이 투어 오픈", title_en:"High1 Day Tour Now Open", title_zh:"",
+    subtitle_ko:"데이 투어로 편하게 즐기는 하이원 스키", subtitle_en:"Enjoy High1 skiing comfortably with a day tour", subtitle_zh:"",
+    visible:true, period_start:"", period_end:"", viewall_use:false, viewall_label_ko:"", viewall_label_en:"", viewall_label_zh:"", viewall_url:"",
+    scope:{ stay:[], ticket:[], tour:["tcat_day","tcat_private"] }, place_ids:[], ticket_types:[], mode:"manual", sort_type:"price",
+    items:[ {k:"tour",id:"tprd_high1_ski_day"}, {k:"tour",id:"tprd_high1_ski_private"} ], tab_enabled:false, order:0 },
+  { id:"sec_d_ticket3", v:2, title_ko:"추천 스키 티켓", title_en:"Recommended Ski Packages", title_zh:"",
+    subtitle_ko:"하이원 스키를 즐기기 위한 티켓", subtitle_en:"The perfect ticket-only package for enjoying High1 skiing", subtitle_zh:"",
+    visible:true, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"전체 티켓", viewall_label_en:"All tickets", viewall_label_zh:"", viewall_url:"#/ticket/search",
+    scope:{ stay:[], ticket:["스키"], tour:[] }, place_ids:[], ticket_types:[], mode:"manual", sort_type:"price",
+    items:[ {k:"ticket",id:"p_PR-T0001"}, {k:"ticket",id:"p_PR-T0006"}, {k:"ticket",id:"p_PR-T0002"} ], tab_enabled:false, order:1 },
+  { id:"sec_v2_pkg", v:2, title_ko:"패키지로 더 알차게", title_en:"Stay + Ticket Package", title_zh:"",
+    subtitle_ko:"객실과 티켓을 한 번에", subtitle_en:"Room and tickets in one booking", subtitle_zh:"",
+    visible:true, period_start:"", period_end:"", viewall_use:false, viewall_label_ko:"", viewall_label_en:"", viewall_label_zh:"", viewall_url:"",
+    scope:{ stay:["hotel","condo"], ticket:[], tour:[] }, place_ids:[], ticket_types:[], mode:"manual", sort_type:"price",
+    items:[ {k:"stay",id:"pkg-h1-1"} ], tab_enabled:false, order:2 },
+  { id:"sec_d_stays", v:2, title_ko:"하이원 숙소 한눈에", title_en:"View All of High1", title_zh:"",
+    subtitle_ko:"하이원의 대표 숙소", subtitle_en:"Recommend High1’s signature", subtitle_zh:"",
+    visible:true, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"숙소 비교", viewall_label_en:"Compare all stays", viewall_label_zh:"", viewall_url:"#/search",
+    scope:{ stay:["hotel","condo"], ticket:[], tour:[] }, place_ids:["place-c2","place-c1","place-c3","place-h2","place-h1"], ticket_types:[], mode:"auto", sort_type:"price",
+    items:[], tab_enabled:true, order:3 },
+  // ↓ 예전 섹션 (이전 방식 숙소형·티켓형 · 11-26 「한눈에」) — 비노출로 남김 (어드민에서 켜면 확인 가능)
   { id:"sec-1", title_ko:"추천 숙소", title_en:"Recommended Stays", subtitle_ko:"", subtitle_en:"Handpicked rooms for you",
-    visible:true, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"전체 보기", viewall_label_en:"View All",
+    visible:false, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"전체 보기", viewall_label_en:"View All",
     viewall_url:"#/search", cat_1depth:["hotel","condo"], place_ids:[], tab_enabled:true,
-    room_mode:"auto", sort_type:"price", room_ids:[], order:0 },
-  // 티켓 전용 추천 섹션
+    room_mode:"auto", sort_type:"price", room_ids:[], order:10 },
   { id:"sec_ticket_demo", type:"ticket", title_ko:"인기 티켓", title_en:"Popular Tickets",
     subtitle_ko:"워터파크·스키 추천 상품", subtitle_en:"Water Park & Ski picks",
-    visible:true, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"전체 보기", viewall_label_en:"View All",
+    visible:false, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"전체 보기", viewall_label_en:"View All",
     ticket_mode:"auto", ticket_sort:"price", ticket_cats:[], ticket_product_ids:[], order:90 },
+  { id:"sec_v2_mix", v:2, title_ko:"하이원 한눈에", title_en:"High1 at a Glance", title_zh:"",
+    subtitle_ko:"숙소 · 스키 · 투어", subtitle_en:"Stays, ski and tours", subtitle_zh:"",
+    visible:false, period_start:"", period_end:"", viewall_use:true, viewall_label_ko:"전체 보기", viewall_label_en:"View All", viewall_label_zh:"", viewall_url:"#/search",
+    scope:{ stay:["hotel"], ticket:["스키"], tour:["tcat_day","tcat_private"] }, place_ids:[], ticket_types:[], mode:"auto", sort_type:"price",
+    items:[], tab_enabled:true, order:11 },
 ];
 
-/* ═══ 티켓 도메인 더미 (TICKET_SEED_VER=12 기준) ═══ */
+/* ═══ 티켓 도메인 더미 (TICKET_SEED_VER=14 · 레벨 다중선택 spec_levels 모델 · 리프트 비수기 2상품) ═══ */
 const TICKET_ADDR = "265, High1-gil, Gohan-eup, Jeongseon-gun, Gangwon-do, Korea";
 function tkCatC(label, color, ov) {
   return {
@@ -366,53 +472,79 @@ function tkCatC(label, color, ov) {
   };
 }
 const TICKET_CATEGORIES = [
-  Object.assign({ id:"tc_waterpark", code:"TC-001", name_ko:"워터파크", name_en:"Water Park", name_zh:"水上乐园", parent_id:null, order:1 }, tkCatC("Water Park","#38bdf8","High1 Water World — indoor/outdoor water park. Open-type tickets.")),
-  { id:"tc_ski", code:"TC-002", name_ko:"스키", name_en:"Ski", name_zh:"滑雪", parent_id:null, order:2, hero_image_meta:[{ data_url: svgImg("Ski","#6366f1","#1a1f2e") }] },
-  Object.assign({ id:"tc_ski_lift", code:"TC-003", name_ko:"리프트권", name_en:"Lift Pass", name_zh:"缆车票", parent_id:"tc_ski", order:1 }, tkCatC("Ski Lift Pass","#6366f1","High1 ski lift pass. 4-hour / 7-hour / day.")),
-  Object.assign({ id:"tc_ski_rental", code:"TC-004", name_ko:"장비렌탈", name_en:"Equipment Rental", name_zh:"器材租赁", parent_id:"tc_ski", order:2 }, tkCatC("Ski Equipment Rental","#8b5cf6","Ski/board equipment rental.")),
-  Object.assign({ id:"tc_meal", code:"TC-005", name_ko:"식사권", name_en:"Meal Voucher", name_zh:"餐券", parent_id:null, order:3 }, tkCatC("Meal Voucher","#f59e0b","Resort dining meal vouchers.")),
-  Object.assign({ id:"tc_gondola", code:"TC-006", name_ko:"곤돌라", name_en:"Gondola", name_zh:"观光缆车", parent_id:null, order:4 }, tkCatC("Gondola","#10b981","Sightseeing gondola round-trip.")),
+  { id:"tc_ski", code:"TC-001", name_ko:"스키", name_en:"Ski", name_zh:"滑雪", parent_id:null, order:1, hero_image_meta:[{ data_url: svgImg("Ski","#6366f1","#1a1f2e") }] },
+  Object.assign({ id:"tc_ski_lift", code:"TC-002", name_ko:"리프트권", name_en:"Lift Pass", name_zh:"缆车票", parent_id:"tc_ski", order:1 }, tkCatC("Ski Lift Pass","#6366f1","High1 ski resort lift pass. Peak / off season, 4-hour / 7-hour / all-day.")),
+  Object.assign({ id:"tc_ski_rental", code:"TC-003", name_ko:"렌탈", name_en:"Equipment Rental", name_zh:"器材租赁", parent_id:"tc_ski", order:2 }, tkCatC("Ski Equipment Rental","#8b5cf6","Ski/board equipment rental. 4-hour / 7-hour / all-day, adult / child.")),
+  Object.assign({ id:"tc_waterpark", code:"TC-004", name_ko:"워터파크", name_en:"Water Park", name_zh:"水上乐园", parent_id:null, order:2 }, tkCatC("Water Park","#38bdf8","High1 Waterworld — peak / off / middle season.")),
+  Object.assign({ id:"tc_facility", code:"TC-005", name_ko:"부대시설", name_en:"Facilities", name_zh:"附属设施", parent_id:null, order:3 }, tkCatC("Facilities","#f59e0b","Resort facilities — Korean sauna & jjimjilbang.")),
+  Object.assign({ id:"tc_untango", code:"TC-006", name_ko:"운탄고도", name_en:"Untangodo", name_zh:"运炭高道", parent_id:null, order:4 }, tkCatC("High1 Cable Car","#10b981","Untangodo High1 Cable Car — round trip.")),
 ];
 const TICKET_SPECS = [];
-function tkAdd(cid, pass, cat, ptype, base, a, c, us, ue) {
-  TICKET_SPECS.push(
-    { id:"s_"+cid+"1", coupon_id:cid, pass_name:pass, category:cat, product_type:ptype, level:1, level_name:"대인", coupon_name:base+"(대인)", price:a, discount_target:"", use_start_date:us, use_end_date:ue, active:true },
-    { id:"s_"+cid+"2", coupon_id:cid, pass_name:pass, category:cat, product_type:ptype, level:2, level_name:"소인", coupon_name:base+"(소인)", price:c, discount_target:"", use_start_date:us, use_end_date:ue, active:true }
-  );
+function tkAddSpec(cid, pass, cat, ptype, rows) {
+  rows.forEach(r => TICKET_SPECS.push({ id:"s_"+cid+"_"+r.level, coupon_id:cid, pass_name:pass, category:cat, product_type:ptype, level:r.level, level_name:r.pt, coupon_name:r.name, price:r.price, discount_target:"", use_start_date:r.us, use_end_date:r.ue, active:true }));
 }
-const WW_S="2026-07-10", WW_E="2026-08-30", SKI_S="2026-12-01", SKI_E="2027-02-28";
-tkAdd("DBO","OAT_26성수기_얼리_워터월드(플레이스토리)","워터파크","","워터월드 종일권_성수기",40000,35000,WW_S,WW_E);
-tkAdd("DBR","OAT_26성수기_얼리_워터월드(티브리지)","워터파크","","워터월드 종일권_성수기",40000,35000,WW_S,WW_E);
-tkAdd("DBT","OAT_26성수기_얼리_워터월드(스마트인피니)","워터파크","","워터월드 종일권_성수기",40000,35000,WW_S,WW_E);
-tkAdd("DBQ","OAT_26성수기_워터월드_4시간권","워터파크","","워터월드 4시간권",30000,26000,WW_S,WW_E);
-tkAdd("DBW","OAT_26성수기_워터월드_7시간권","워터파크","","워터월드 7시간권",36000,31000,WW_S,WW_E);
-tkAdd("SVC","OAT_26시즌_스키리프트_4시간권","스키","리프트권","스키 리프트 4시간권",45000,34000,SKI_S,SKI_E);
-tkAdd("SVZ","OAT_26시즌_스키리프트_7시간권","스키","리프트권","스키 리프트 7시간권",55000,40000,SKI_S,SKI_E);
-tkAdd("SVA","OAT_26시즌_스키리프트_종일권","스키","리프트권","스키 리프트 종일권",65000,48000,SKI_S,SKI_E);
-tkAdd("RSA","OAT_26시즌_장비렌탈_4시간권","스키","장비렌탈","스키 장비렌탈 4시간권",25000,20000,SKI_S,SKI_E);
-tkAdd("RSC","OAT_26시즌_장비렌탈_7시간권","스키","장비렌탈","스키 장비렌탈 7시간권",30000,24000,SKI_S,SKI_E);
-tkAdd("RSF","OAT_26시즌_장비렌탈_종일권","스키","장비렌탈","스키 장비렌탈 종일권",38000,30000,SKI_S,SKI_E);
-// 곤돌라 왕복권 — 성인(대인) 전용 (아동 레벨 없음)
-TICKET_SPECS.push({ id:"s_GDO1", coupon_id:"GDO", pass_name:"OAT_곤돌라_왕복권", category:"곤돌라", product_type:"", level:1, level_name:"대인", coupon_name:"곤돌라 왕복권(대인)", price:18000, discount_target:"", use_start_date:"2026-07-01", use_end_date:"2026-12-31", active:true });
+// 리프트(DET) — level=코드 내 상품 구분 인덱스(성인/아동 아님). 성수기 LV.1~3 / 비수기 전반 LV.4~6 / 비수기 후반 LV.7~9.
+tkAddSpec("DET","OAT_외국인_리프트","스키","리프트권",[
+  { level:1, pt:"", name:"4 hour lift pass (peak season)", price:41902, us:"2026-12-18", ue:"2027-01-31" },
+  { level:2, pt:"", name:"7 hour lift pass (peak season)", price:50512, us:"2026-12-18", ue:"2027-01-31" },
+  { level:3, pt:"", name:"All day lift pass (peak season)", price:63714, us:"2026-12-18", ue:"2027-01-31" },
+  { level:4, pt:"", name:"4 hour lift pass (off season)", price:35916, us:"2026-11-15", ue:"2026-12-17" },
+  { level:5, pt:"", name:"7 hour lift pass (off season)", price:43296, us:"2026-11-15", ue:"2026-12-17" },
+  { level:6, pt:"", name:"All day lift pass (off season)", price:54612, us:"2026-11-15", ue:"2026-12-17" },
+  { level:7, pt:"", name:"4 hour lift pass (off season)", price:35916, us:"2027-02-01", ue:"2027-03-31" },
+  { level:8, pt:"", name:"7 hour lift pass (off season)", price:43296, us:"2027-02-01", ue:"2027-03-31" },
+  { level:9, pt:"", name:"All day lift pass (off season)", price:54612, us:"2027-02-01", ue:"2027-03-31" },
+]);
+tkAddSpec("DEU","OAT_외국인_렌탈","스키","렌탈",[
+  { level:1, pt:"", name:"4-hour equipment rental (Adult)", price:14391, us:"2026-09-01", ue:"2027-03-31" },
+  { level:2, pt:"", name:"4-hour equipment rental (Child)", price:11193, us:"2026-09-01", ue:"2027-03-31" },
+  { level:3, pt:"", name:"7-hour equipment rental (Adult)", price:19721, us:"2026-09-01", ue:"2027-03-31" },
+  { level:4, pt:"", name:"7-hour equipment rental (Child)", price:14391, us:"2026-09-01", ue:"2027-03-31" },
+  { level:5, pt:"", name:"All-day equipment rental (Adult)", price:28782, us:"2026-09-01", ue:"2027-03-31" },
+  { level:6, pt:"", name:"All-day equipment rental (Child)", price:21853, us:"2026-09-01", ue:"2027-03-31" },
+]);
+tkAddSpec("DF4","OAT_외국인_워터월드","워터파크","",[
+  { level:1, pt:"", name:"Waterworld (Adult / winter peak)", price:26568, us:"2026-12-18", ue:"2027-03-01" },
+  { level:2, pt:"", name:"Waterworld (Child / winter peak)", price:22632, us:"2026-12-18", ue:"2027-03-01" },
+  { level:3, pt:"", name:"Waterworld (Adult / off season)", price:22632, us:"2026-10-19", ue:"2026-12-17" },
+  { level:4, pt:"", name:"Waterworld (Child / off season)", price:19188, us:"2026-10-19", ue:"2026-12-17" },
+  { level:5, pt:"", name:"Waterworld (Adult / middle season)", price:31488, us:"2026-09-01", ue:"2026-10-18" },
+  { level:6, pt:"", name:"Waterworld (Child / middle season)", price:26076, us:"2026-09-01", ue:"2026-10-18" },
+]);
+tkAddSpec("DF6","OAT_외국인_사우나","부대시설","",[
+  { level:1, pt:"", name:"Valley Condo Korean Sauna (Adult)", price:6150, us:"2026-09-01", ue:"2027-03-31" },
+  { level:2, pt:"", name:"Valley Condo Korean Sauna (Child)", price:4100, us:"2026-09-01", ue:"2027-03-31" },
+]);
+tkAddSpec("DER","OAT_외국인_케이블카","운탄고도","",[
+  { level:1, pt:"", name:"High1 Cable car (Adult)", price:9922, us:"2026-09-01", ue:"2027-03-31" },
+  { level:2, pt:"", name:"High1 Cable car (Child)", price:7938, us:"2026-09-01", ue:"2027-03-31" },
+]);
 const TICKET_MARGIN = {
   categories: {
-    "워터파크": { type:"amount", value:"4000" },
     "스키>리프트권": { type:"rate", value:"10" },
-    "스키>장비렌탈": { type:"amount", value:"3000" },
-    "곤돌라": { type:"amount", value:"2000" },
+    "스키>렌탈": { type:"amount", value:"3000" },
+    "워터파크": { type:"amount", value:"4000" },
+    "부대시설": { type:"amount", value:"2000" },
+    "운탄고도": { type:"amount", value:"2000" },
   },
-  overrides: { DBQ: { type:"amount", value:"3000" } },
+  overrides: {},
 };
 function tkImg(label, color) { return { thumb_meta: [{ data_url: svgImg(label, color, "#1a1f2e") }] }; }
-function tkMk(o) { return Object.assign({ id:"p_"+o.product_code, visibility:"Y", date_mode:"open", cancel_policy:[{base:"3plus",penalty:0},{base:"today",penalty:100}], created_at:NOW, updated_at:NOW }, o); }
+function tkMk(o) { if (D_TICKET_IMG[o.product_code]) o = Object.assign({}, o, { thumb_meta: [{ data_url: D_TICKET_IMG[o.product_code] }] }); return Object.assign({ id:"p_"+o.product_code, visibility:"Y", date_mode:"open", cutoff:{n:0,unit:"day",time:"23:59"}, cancel_policy:[{base:"end",penalty:0}], created_at:NOW, updated_at:NOW }, o); }
 function buildTicketProducts() {
   const S1 = ymd(addDays(todayDate(),-1)), S2 = ymd(addDays(todayDate(),240)); // 판매기간: 항상 판매중
   return [
-    tkMk({ product_code:"PR-T0001", name_en:"Water World Day Pass (Peak/Early)", name_zh:"水世界一日通票（旺季/早鸟）", category_1:"워터파크", category_2:"", spec_coupon_id:"DBO", sale_start_date:S1, sale_end_date:S2, cutoff:{n:1,unit:"day",time:"23:59"}, ...tkImg("Water World Day Pass","#38bdf8") }),
-    tkMk({ product_code:"PR-T0002", name_en:"Water World 4-Hour Pass", name_zh:"水世界4小时票", category_1:"워터파크", category_2:"", spec_coupon_id:"DBQ", sale_start_date:S1, sale_end_date:S2, cutoff:{n:0,unit:"hour",time:"23:59"}, ...tkImg("Water World 4-Hour","#0ea5e9") }),
-    tkMk({ product_code:"PR-T0003", name_en:"Ski Lift Day Pass", name_zh:"滑雪缆车一日券", category_1:"스키", category_2:"리프트권", spec_coupon_id:"SVA", sale_start_date:S1, sale_end_date:S2, cutoff:{n:1,unit:"day",time:"18:00"}, ...tkImg("Ski Lift Day Pass","#6366f1") }),
-    tkMk({ product_code:"PR-T0004", name_en:"Ski Equipment Rental (Day)", name_zh:"滑雪装备租赁（全日）", category_1:"스키", category_2:"장비렌탈", spec_coupon_id:"RSF", sale_start_date:S1, sale_end_date:S2, cutoff:{n:1,unit:"day",time:"18:00"}, ...tkImg("Ski Equipment Rental","#8b5cf6") }),
-    tkMk({ product_code:"PR-T0005", name_en:"Gondola Round Trip", name_zh:"观光缆车往返", category_1:"곤돌라", category_2:"", spec_coupon_id:"GDO", sale_start_date:S1, sale_end_date:S2, cutoff:{n:0,unit:"hour",time:"23:59"}, ...tkImg("Gondola Round Trip","#10b981") }),
+    tkMk({ product_code:"PR-T0001", name_en:"Ski Lift Pass (Peak Season)", name_zh:"滑雪缆车票（旺季）", category_1:"스키", category_2:"리프트권", spec_coupon_id:"DET", spec_levels:[1,2,3], sale_start_date:S1, sale_end_date:S2, ...tkImg("Peak Season Lift","#6366f1") }),
+    tkMk({ product_code:"PR-T0002", name_en:"Ski Lift Pass (Off Season · Early)", name_zh:"滑雪缆车票（平季·前段）", category_1:"스키", category_2:"리프트권", spec_coupon_id:"DET", spec_levels:[4,5,6], sale_start_date:S1, sale_end_date:S2, ...tkImg("Off Season Lift (Early)","#818cf8") }),
+    tkMk({ product_code:"PR-T0003", name_en:"Ski Lift Pass (Off Season · Late)", name_zh:"滑雪缆车票（平季·后段）", category_1:"스키", category_2:"리프트권", spec_coupon_id:"DET", spec_levels:[7,8,9], sale_start_date:S1, sale_end_date:S2, ...tkImg("Off Season Lift (Late)","#a5b4fc") }),
+    tkMk({ product_code:"PR-T0004", name_en:"Ski Equipment Rental (4-Hour)", name_zh:"滑雪装备租赁（4小时）", category_1:"스키", category_2:"렌탈", spec_coupon_id:"DEU", spec_levels:[1,2], sale_start_date:S1, sale_end_date:S2, ...tkImg("4-Hour Rental","#8b5cf6") }),
+    tkMk({ product_code:"PR-T0005", name_en:"Ski Equipment Rental (7-Hour)", name_zh:"滑雪装备租赁（7小时）", category_1:"스키", category_2:"렌탈", spec_coupon_id:"DEU", spec_levels:[3,4], sale_start_date:S1, sale_end_date:S2, ...tkImg("7-Hour Rental","#a78bfa") }),
+    tkMk({ product_code:"PR-T0006", name_en:"Ski Equipment Rental (All-Day)", name_zh:"滑雪装备租赁（全日）", category_1:"스키", category_2:"렌탈", spec_coupon_id:"DEU", spec_levels:[5,6], sale_start_date:S1, sale_end_date:S2, ...tkImg("All-Day Rental","#7c3aed") }),
+    tkMk({ product_code:"PR-T0007", name_en:"Waterworld (Winter Peak)", name_zh:"水世界（冬季旺季）", category_1:"워터파크", category_2:"", spec_coupon_id:"DF4", spec_levels:[1,2], sale_start_date:S1, sale_end_date:S2, ...tkImg("Waterworld Peak","#38bdf8") }),
+    tkMk({ product_code:"PR-T0008", name_en:"Waterworld (Off Season)", name_zh:"水世界（平季）", category_1:"워터파크", category_2:"", spec_coupon_id:"DF4", spec_levels:[3,4], sale_start_date:S1, sale_end_date:S2, ...tkImg("Waterworld Off","#0ea5e9") }),
+    tkMk({ product_code:"PR-T0009", name_en:"Waterworld (Middle Season)", name_zh:"水世界（中间季）", category_1:"워터파크", category_2:"", spec_coupon_id:"DF4", spec_levels:[5,6], sale_start_date:S1, sale_end_date:S2, ...tkImg("Waterworld Middle","#0284c7") }),
+    tkMk({ product_code:"PR-T0010", name_en:"Valley Condo Korean Sauna", name_zh:"溪谷公寓韩式桑拿", category_1:"부대시설", category_2:"", spec_coupon_id:"DF6", spec_levels:[1,2], sale_start_date:S1, sale_end_date:S2, ...tkImg("Korean Sauna","#f59e0b") }),
+    tkMk({ product_code:"PR-T0011", name_en:"High1 Cable Car", name_zh:"High1 缆车", category_1:"운탄고도", category_2:"", spec_coupon_id:"DER", spec_levels:[1,2], sale_start_date:S1, sale_end_date:S2, ...tkImg("High1 Cable Car","#10b981") }),
   ];
 }
 
@@ -433,6 +565,10 @@ function buildInventories() {
     // 판매기간을 오늘 기준으로 동적 설정 (시스템 시계 차이에도 항상 판매중)
     p.sale_start_date = ymd(addDays(t0, -1));
     p.sale_end_date = ymd(addDays(t0, DAYS + 30));
+    // 투숙 가능 기간 · 국문 상품명 (PO 11-25)
+    p.stay_start_date = "2026-11-01"; p.stay_end_date = "2027-02-28";
+    const _rm = ROOMS.find((r) => r.id === p.room_id);
+    if (!p.name_ko && _rm) p.name_ko = (_rm.room_name || _rm.rm_typ_cd || "") + " 룸온리";
     const rows = [];
     for (let i = 0; i <= DAYS; i++) {
       const date = ymd(addDays(t0, i));
@@ -453,6 +589,218 @@ function clearResults() { document.getElementById("results").innerHTML = ""; }
 
 /* 데모 계정 + 숙소 예약(외국인·예약완료) — 어드민 S10 / 프런트 나의예약 공유 */
 const DEMO_EMAIL = "demo@high1.com";
+/* ═══ 패키지 상품 더미 (룸온리 + 티켓 결합) — 2026-11-25 · 어드민 v0.7.75 / PC v0.8.87 구조 ═══
+ * 상품.pkg_tickets = [{ ticket_product_id, coupon_id, level, cat1, cat2, limit, margin_type, margin_value, margin_source }] */
+const PKG_DEFS = [
+  { id:"pkg-h1-1", code:"PK-0001", room_id:"room-h1-1", name_ko:"팰리스 스탠다드 트윈 + 스키 패키지", name_en:"Standard Twin + Ski Package", name_zh:"标准双床房 + 滑雪套餐",
+    tickets:[ { pc:"PR-T0001", limit:"" }, { pc:"PR-T0004", limit:"2" } ] },
+  { id:"pkg-c1-1", code:"PK-0002", room_id:"room-c1-1", name_ko:"마운틴 스탠다드 + 워터월드 패키지", name_en:"Mountain Standard + Waterworld Package", name_zh:"山景标准房 + 水世界套餐",
+    tickets:[ { pc:"PR-T0007", limit:"4" }, { pc:"PR-T0008", limit:"4" } ] },
+  { id:"pkg-c2-1", code:"PK-0003", room_id:"room-c2-1", name_ko:"밸리 스탠다드 + 케이블카·사우나 패키지", name_en:"Valley Standard + Cable Car & Sauna Package", name_zh:"溪谷标准房 + 缆车·桑拿套餐",
+    tickets:[ { pc:"PR-T0011", limit:"" }, { pc:"PR-T0010", limit:"" } ] },
+  /* 추가 10개 (2026-11-26 PO 요청) — 객실마다 1개 + 팰리스 스탠다드 트윈 2번째(가장 싼 패키지 1장 노출 확인용) · 티켓 1~4종 · 썸네일 절반 */
+  { id:"pkg-h1-2", code:"PK-0004", room_id:"room-h1-2", name_ko:"팰리스 디럭스 킹 + 스키 올데이 패키지", name_en:"Deluxe King + All-Day Ski Package", name_zh:"豪华大床房 + 全天滑雪套餐",
+    tickets:[ { pc:"PR-T0001", limit:"4" }, { pc:"PR-T0006", limit:"4" } ], thumb:["Deluxe Ski", "#2563eb", "#1e3a8a"] },
+  { id:"pkg-h1-3", code:"PK-0005", room_id:"room-h1-3", name_ko:"팰리스 스위트 + 프리미엄 리조트 패키지", name_en:"Palace Suite + Premium Resort Package", name_zh:"宫殿套房 + 高级度假套餐",
+    tickets:[ { pc:"PR-T0001", limit:"" }, { pc:"PR-T0005", limit:"" }, { pc:"PR-T0007", limit:"" }, { pc:"PR-T0011", limit:"" } ], thumb:["Suite Premium", "#b45309", "#451a03"],
+    desc_zh:"入住宫殿套房，一次预订即可享受滑雪、水世界和缆车。", },
+  { id:"pkg-h2-1", code:"PK-0006", room_id:"room-h2-1", name_ko:"컨벤션 디럭스 + 케이블카 패키지", name_en:"Convention Deluxe + Cable Car Package", name_zh:"会议豪华房 + 缆车套餐",
+    tickets:[ { pc:"PR-T0011", limit:"2" } ] },
+  { id:"pkg-h2-2", code:"PK-0007", room_id:"room-h2-2", name_ko:"컨벤션 트윈 + 얼리 시즌 스키 패키지", name_en:"Convention Twin + Early Season Ski Package", name_zh:"会议双床房 + 早季滑雪套餐",
+    tickets:[ { pc:"PR-T0002", limit:"" }, { pc:"PR-T0004", limit:"2" } ], thumb:["Early Ski", "#0891b2", "#164e63"] },
+  { id:"pkg-c1-2", code:"PK-0008", room_id:"room-c1-2", name_ko:"마운틴 패밀리 + 워터월드 패밀리 패키지", name_en:"Mountain Family + Waterworld Family Package", name_zh:"山景家庭房 + 水世界家庭套餐",
+    tickets:[ { pc:"PR-T0007", limit:"6" }, { pc:"PR-T0009", limit:"6" } ] },
+  { id:"pkg-c2-2", code:"PK-0009", room_id:"room-c2-2", name_ko:"밸리 패밀리 + 사우나 패키지", name_en:"Valley Family + Korean Sauna Package", name_zh:"溪谷家庭房 + 韩式桑拿套餐",
+    tickets:[ { pc:"PR-T0010", limit:"" } ], thumb:["Family Sauna", "#db2777", "#500724"] },
+  { id:"pkg-c3-1", code:"PK-0010", room_id:"room-c3-1", name_ko:"힐 스탠다드 + 레이트 시즌 스키 패키지", name_en:"Hill Standard + Late Season Ski Package", name_zh:"山丘标准房 + 晚季滑雪套餐",
+    tickets:[ { pc:"PR-T0003", limit:"" }, { pc:"PR-T0005", limit:"" } ] },
+  { id:"pkg-c3-2", code:"PK-0011", room_id:"room-c3-2", name_ko:"힐 디럭스 + 스키·워터월드 패키지", name_en:"Hill Deluxe + Ski & Waterworld Package", name_zh:"山丘豪华房 + 滑雪·水世界套餐",
+    tickets:[ { pc:"PR-T0001", limit:"" }, { pc:"PR-T0004", limit:"" }, { pc:"PR-T0008", limit:"" } ], thumb:["Ski + Water", "#059669", "#064e3b"] },
+  { id:"pkg-c3-3", code:"PK-0012", room_id:"room-c3-3", name_ko:"힐 패밀리 + 케이블카·워터월드 패키지", name_en:"Hill Family + Cable Car & Waterworld Package", name_zh:"山丘家庭房 + 缆车·水世界套餐",
+    tickets:[ { pc:"PR-T0011", limit:"" }, { pc:"PR-T0009", limit:"4" } ] },
+  { id:"pkg-h1-4", code:"PK-0013", room_id:"room-h1-1", name_ko:"팰리스 스탠다드 트윈 + 케이블카 패키지", name_en:"Standard Twin + Cable Car Package", name_zh:"标准双床房 + 缆车套餐",
+    tickets:[ { pc:"PR-T0011", limit:"" } ] },
+];
+function buildPackageProducts(rooms, ticketProducts) {
+  const t0 = todayDate(), DAYS = 120;
+  const out = [];
+  PKG_DEFS.forEach((d) => {
+    if (!rooms.some((r) => r.id === d.room_id)) return;
+    const pkg = [];
+    d.tickets.forEach((t) => {
+      const tp = ticketProducts.find((x) => x.product_code === t.pc);
+      if (!tp) return;
+      (tp.spec_levels || [1]).forEach((lv) => pkg.push({ ticket_product_id: tp.id, coupon_id: tp.spec_coupon_id, level: lv,
+        cat1: tp.category_1 || "", cat2: tp.category_2 || "", limit: t.limit, margin_type: "", margin_value: "", margin_source: "master" }));
+    });
+    if (!pkg.length) return;
+    const inv = [];
+    for (let i = 0; i <= DAYS; i++) inv.push({ date: ymd(addDays(t0, i)), min_stay_nights: 1, max_stay_nights: 30, cutoff_days_before_checkin: 3,
+      margin_type: "amount", margin_value: "30000", margin_source: "master" });
+    out.push({ id: d.id, product_code: d.code, room_id: d.room_id, pms_linked: true, product_type: "PACKAGE",
+      name_ko: d.name_ko, name_en: d.name_en, name_zh: d.name_zh, description_en: "", description_zh: "", visibility: "Y",
+      sale_start_date: ymd(addDays(t0, -1)), sale_end_date: ymd(addDays(t0, DAYS + 30)),
+      stay_start_date: "2026-11-01", stay_end_date: "2027-02-28",
+      // 하이원 기준(4일 전 23:59까지 무료)을 Admin 정책으로 고정 — 프로토타입 PC는 PMS_API9를 환불불가로 처리하기 때문
+      admin_cancel_override: true, cancel_policy_type: "FREE_N_DAYS", cancel_free_days_before: 3,
+      inventory: inv, pkg_tickets: pkg,
+      // 패키지 전용 정보 (11-26) — 썸네일은 1번 패키지만(나머지는 객실 첫 사진 대체 확인용)
+      pkg_thumb: d.id === "pkg-h1-1" ? [{ name: "pkg-thumb (D안).png", data_url: "assets/d/stay-4.png" }]
+        : d.thumb ? [{ name: "pkg-thumb.svg", data_url: svgImg(d.thumb[0], d.thumb[1], d.thumb[2]) }] : [],
+      pkg_desc_en: "Stay at " + d.name_en.split(" + ")[0] + " and enjoy " + (d.name_en.split(" + ")[1] || "tickets").replace(" Package", "") + " in one booking. Choose your tickets when you book.",
+      pkg_desc_zh: d.desc_zh || "",
+      pkg_guide_html_en: "<ul><li>Coupons are issued right after payment. Show the 12-digit barcode at the on-site POS/KIOSK.</li><li>Tickets can be used within their valid period, even after check-out.</li><li>Room check-in 15:00 · check-out 11:00.</li></ul>",
+      pkg_guide_html_zh: "",
+      pkg_policy_html_en: "<ul><li>Free cancellation until 23:59 (KST), 4 days before check-in. From 3 days before check-in, no refund.</li><li>The package is cancelled as a whole. It cannot be cancelled once any ticket is used.</li><li>Cancelling the package also cancels all unused tickets.</li></ul>",
+      pkg_policy_html_zh: "",
+      created_at: NOW, updated_at: NOW, updated_by: "seed pkg v2" });
+  });
+  return out;
+}
+/** 패키지만 추가 — 기존 데이터 유지, 같은 id가 있으면 건너뜀 */
+function seedPackagesOnly(silent) {
+  const products = JSON.parse(localStorage.getItem("high1_products_v1") || "[]");
+  const rooms = JSON.parse(localStorage.getItem("high1_rooms_v1") || "[]");
+  const tps = JSON.parse(localStorage.getItem("high1_ticket_products_v1") || "[]");
+  if (!rooms.length || !tps.length) { if (!silent) log("객실 또는 티켓 상품이 없습니다. 먼저 [전체 더미 주입]을 하세요.", "er"); return 0; }
+  const have = new Set(products.map((p) => p.id));
+  const add = buildPackageProducts(rooms, tps).filter((p) => !have.has(p.id));
+  put("high1_products_v1", products.concat(add));
+  if (!silent) log("패키지 상품 " + add.length + "개 추가 (이미 있던 " + (PKG_DEFS.length - add.length) + "개 건너뜀) — 어드민 상품관리 · 프런트 숙소 상품 목록에서 확인");
+  return add.length;
+}
+
+/* ═══ 패키지 예약 더미 — 시나리오 9건 (2026-11-25 · 어드민 예약관리 논의용) ═══
+ * 정책: 패키지 전체로만 취소 · 하이원 기준 무료취소(체크인 4일 전 23:59까지) · 티켓 1장이라도 사용하면 취소 불가
+ *       취소하면 미사용 쿠폰 전부 취소 · 체크아웃 지나도 미사용 쿠폰은 사용기간 안에서 사용 가능
+ * 쿠폰: high1_coupons_v1 (order_no = pkg_resv_code = 숙소 예약번호) · 데모 계정(demo@high1.com) 예약 → 프런트 마이페이지에도 보임 */
+const PKG_RESV_SCENARIOS = [
+  { n: 1, pkg: "pkg-h1-1", ci: 20, nights: 2, created: -3, title: "예정 · 무료취소 기간 · 티켓 미사용",
+    tickets: [["DET", 1, 2, []], ["DEU", 1, 2, []]], guest: ["James", "Miller", "United States"],
+    memo: "[시나리오 1] 체크인 20일 후 · 무료취소 기간 → 취소하면 전액 환불 + 쿠폰 전부 취소 + 하이원 쿠폰 삭제(API 14 D)" },
+  { n: 2, pkg: "pkg-c1-1", ci: 2, nights: 1, created: -5, title: "예정 · 환불불가 기간 · 티켓 미사용",
+    tickets: [["DF4", 1, 2, []], ["DF4", 2, 1, []]], guest: ["Mei", "Lin", "Taiwan"],
+    memo: "[시나리오 2] 체크인 2일 후 · 환불불가 기간 → 고객이 취소하면 환불 0원 + 티켓도 취소 / 취소 안 하면 티켓 사용 가능" },
+  { n: 3, pkg: "pkg-h1-1", ci: -1, nights: 2, created: -12, title: "투숙 중 · 티켓 일부 사용",
+    tickets: [["DET", 1, 2, [0]], ["DEU", 2, 1, []]], guest: ["Hiroshi", "Tanaka", "Japan"],
+    memo: "[시나리오 3] 어제 체크인 · 리프트 1장 사용 → 티켓 사용이 있어 취소 불가 · 티켓 사용 상태 = 일부사용" },
+  { n: 4, pkg: "pkg-c2-1", ci: 5, nights: 1, created: -8, title: "투숙 전 · 티켓 먼저 사용(취소 불가)",
+    tickets: [["DER", 1, 2, [0]], ["DF6", 1, 2, []]], guest: ["Siti", "Rahman", "Malaysia"],
+    memo: "[시나리오 4] 체크인 5일 후(무료취소 기간)지만 케이블카 1장을 먼저 사용 → 취소 불가 (하이원도 사용 쿠폰이 있으면 객실 취소를 받지 않음)" },
+  { n: 5, pkg: "pkg-c1-1", ci: -10, nights: 2, created: -25, title: "지난 예약 · 티켓 전부 사용",
+    tickets: [["DF4", 3, 2, [0, 1]]], guest: ["David", "Kim", "Singapore"],
+    memo: "[시나리오 5] 체크아웃 지남 · 티켓 2장 모두 사용 → 마이페이지 지난 탭 · 티켓 사용완료" },
+  { n: 6, pkg: "pkg-h1-1", ci: -6, nights: 2, created: -20, title: "지난 예약 · 티켓 미사용(계속 사용 가능)",
+    tickets: [["DEU", 1, 2, []]], guest: ["Anna", "Novak", "Czech Republic"],
+    memo: "[시나리오 6] 체크아웃 지남 · 렌탈 2장 미사용 → 취소 불가 · 사용기간(2027-03-31)까지 계속 사용 가능 · 지난 탭에서도 바코드 보임" },
+  { n: 7, pkg: "pkg-c2-1", ci: 15, nights: 1, created: -6, cancelled: -1, refund: "full", title: "무료취소 기간에 고객 취소",
+    tickets: [["DER", 1, 2, []], ["DF6", 2, 1, []]], guest: ["Lucas", "Martin", "France"],
+    memo: "[시나리오 7] 무료취소 기간에 고객 취소 → 전액 환불 · 쿠폰 전부 취소 · 하이원: 객실 취소(API 7) + 쿠폰 삭제(API 14 D)" },
+  { n: 8, pkg: "pkg-h1-1", ci: 1, nights: 1, created: -9, cancelled: 0, refund: "none", title: "환불불가 기간에 고객 취소",
+    tickets: [["DET", 2, 1, []], ["DEU", 1, 1, []]], guest: ["Wei", "Zhang", "China"],
+    memo: "[시나리오 8] 체크인 1일 전 고객 취소(환불불가 기간) → 환불 0원 · 티켓도 함께 취소 · 하이원: 객실 취소만(위약 기간이라 API 14 삭제 불가 · 하이원이 쿠폰 함께 취소 — 업무흐름도 기준, 확인 필요)" },
+  { n: 9, pkg: "pkg-c1-1", ci: 9, nights: 1, created: 0, title: "하이원 쿠폰 등록 확인 실패 [가정]",
+    tickets: [["DF4", 1, 2, []]], guest: ["Emma", "Wilson", "Australia"], regFail: true,
+    memo: "[시나리오 9 · 가정] 객실 예약은 됐지만 API 15 등록 조회에서 쿠폰 1장이 '미등록' → 실패 처리 방법은 하이원 확인 필요(H-7) · 논의용" },
+];
+function pkgResvCode(createdYmd, n) { return `BK-${createdYmd.replace(/-/g, "")}-${String(90000 + n)}`; }
+function buildPackageReservations() {
+  const t0 = todayDate();
+  const nowIso = new Date().toISOString();
+  const tmSell = (spec) => {
+    const k2 = spec.category && spec.product_type ? `${spec.category}>${spec.product_type}` : "";
+    const m = TICKET_MARGIN.categories[k2] || TICKET_MARGIN.categories[spec.category] || { type: "amount", value: "30000" };
+    // 판매가 공통식 (통합정책서 4.1): 입금가 ÷ (1 − 마진율), 10원 단위 올림 / 마진금액이면 더하기
+    return m.type === "rate" ? Math.ceil((spec.price * 100) / ((100 - Number(m.value)) * 10)) * 10 : spec.price + Number(m.value);
+  };
+  const tpOf = (cid, lv) => buildTicketProducts().find((p) => p.spec_coupon_id === cid && (p.spec_levels || []).includes(lv));
+  const resv = [], coupons = [];
+  let serial = 0;
+  PKG_RESV_SCENARIOS.forEach((sc) => {
+    const def = PKG_DEFS.find((d) => d.id === sc.pkg);
+    const rm = ROOMS.find((r) => r.id === def.room_id);
+    const pl = PLACES.find((p) => p.id === rm.place_id);
+    const ci = ymd(addDays(t0, sc.ci)), co = ymd(addDays(t0, sc.ci + sc.nights));
+    const createdD = addDays(t0, sc.created); createdD.setHours(10 + sc.n, 12, 0, 0);
+    const created = createdD.toISOString();
+    const code = pkgResvCode(ymd(createdD), sc.n);
+    const roomDep = (RATE[rm.rm_typ_cd] || 300000) * sc.nights;
+    const roomSell = roomDep + 30000 * sc.nights;
+    const items = [];
+    let tSell = 0, tDep = 0;
+    sc.tickets.forEach(([cid, lv, qty, usedIdx]) => {
+      const spec = TICKET_SPECS.find((x) => x.coupon_id === cid && x.level === lv);
+      const tp = tpOf(cid, lv);
+      const sell = tmSell(spec);
+      items.push({ ticket_product_id: tp ? tp.id : "", product_name: tp ? tp.name_en : spec.pass_name, coupon_id: cid, level: lv, level_name: spec.level_name, qty, unit_sell: sell, unit_deposit: spec.price });
+      tSell += sell * qty; tDep += spec.price * qty;
+      for (let i = 0; i < qty; i++) {
+        serial += 1;
+        const used = usedIdx.includes(i);
+        const usedAt = used ? (() => { const d = addDays(t0, Math.min(-1, sc.ci)); d.setHours(10, 30, 0, 0); return d.toISOString(); })() : null;
+        const cancelled = sc.cancelled != null && !used;
+        coupons.push({ id: `pkgc_${sc.n}_${serial}`, coupon_no: `${cid}${lv}${String(990000 + serial)}${String(10 + sc.n * 7 + i).slice(-2)}`,
+          order_no: code, pkg_resv_code: code, source: "PACKAGE",
+          product_id: tp ? tp.id : "", product_name: tp ? tp.name_en : spec.pass_name, coupon_id: cid, level: lv, level_name: spec.level_name, coupon_name: spec.coupon_name,
+          deposit: spec.price, sell, status: used ? "USED" : cancelled ? "CANCELLED" : "SOLD", used_at: usedAt,
+          cancelled_at: cancelled ? addDays(t0, sc.cancelled).toISOString() : undefined,
+          use_start_date: spec.use_start_date, use_end_date: spec.use_end_date, created_at: created, demo_pkg: true });
+      }
+    });
+    const total = roomSell + tSell;
+    const rsvId = String(6300000 + sc.n * 137);
+    const nCp = sc.tickets.reduce((s, t) => s + t[2], 0);
+    const log = [
+      { dt: created, api: "API 6 객실 예약", detail: `룸온리 상품 코드로 예약 · PKG_YN=N [가정 — 하이원 확인 필요] → 하이원 예약번호 ${rsvId}`, ok: true },
+      { dt: created, api: "쿠폰 발급", detail: `우리 시스템 · 하이원 12자리 체계 ${nCp}장`, ok: true },
+      { dt: created, api: "API 14 쿠폰 등록(C)", detail: `RSV_ID ${rsvId}에 쿠폰 ${nCp}장 등록`, ok: true },
+      sc.regFail
+        ? { dt: created, api: "API 15 등록 조회", detail: `${nCp}장 중 1장 '미등록' — 쿠폰별 결과가 없어 조회로 발견 [가정]`, ok: false }
+        : { dt: created, api: "API 15 등록 조회", detail: `${nCp}장 모두 '발행'(CP012201) 확인`, ok: true },
+    ];
+    const rec = {
+      code, txn_id: `TEST-PKG${String(sc.n).padStart(8, "0")}`, member_email: DEMO_EMAIL, domain: "acc", demo_pkg: true, demo: true,
+      place_name: pl ? pl.place_name : "", room_name: rm.room_name, product_id: def.id, product_name: def.name_en, product_type: "PACKAGE",
+      checkin: ci, checkout: co, nights: sc.nights,
+      pax: { rooms: [{ adults: 2, children: sc.n % 3 === 0 ? 1 : 0, childAges: sc.n % 3 === 0 ? [7] : [] }] },
+      guest: { nationality: sc.guest[2], firstName: sc.guest[0].toUpperCase(), middleName: "", lastName: sc.guest[1].toUpperCase(), email: `${sc.guest[0].toLowerCase()}.${sc.guest[1].toLowerCase()}@example.com`, phoneCc: "+82", phone: "10-0000-00" + String(10 + sc.n) },
+      amount_deposit: roomDep + tDep, amount_sell: total, pkg_room_sell: roomSell, pkg_ticket_sell: tSell, pkg_items: items,
+      cancel_policy_type: "FREE_N_DAYS", cancel_free_days_before: 3, source_mode: "PMS",
+      status: "CONFIRMED", pms_rsv_id: rsvId, pkg_api_log: log, admin_memo: sc.memo, created_at: created,
+    };
+    if (sc.cancelled != null) {
+      const cAt = (() => { const d = addDays(t0, sc.cancelled); d.setHours(9, 40, 0, 0); return d.toISOString(); })();
+      rec.status = "CANCELLED"; rec.status_admin = "CANCELLED"; rec.cancelled_at = cAt;
+      rec.refund_amount = sc.refund === "full" ? total : 0; rec.penalty_amount = sc.refund === "full" ? 0 : total;
+      rec.pkg_api_log.push({ dt: cAt, api: "API 7 객실 취소", detail: "고객 취소", ok: true });
+      rec.pkg_api_log.push(sc.refund === "full"
+        ? { dt: cAt, api: "API 14 쿠폰 삭제(D)", detail: `미사용 쿠폰 ${nCp}장 삭제 요청`, ok: true }
+        : { dt: cAt, api: "(API 14 보내지 않음)", detail: `위약 기간 — 쿠폰 삭제 불가. 하이원이 객실 취소 시 미사용 쿠폰 ${nCp}장 함께 취소 (업무흐름도 기준 · 하이원 확인 필요)`, ok: true });
+    }
+    resv.push(rec);
+  });
+  return { resv, coupons };
+}
+/** 패키지 예약 더미만 추가 — 기존 예약·쿠폰 유지, 같은 예약번호가 있으면 건너뜀. 패키지 상품이 없으면 먼저 추가 */
+function seedPackageReservationsOnly(silent) {
+  const products = JSON.parse(localStorage.getItem("high1_products_v1") || "[]");
+  if (!PKG_DEFS.every((d) => products.some((p) => p.id === d.id))) seedPackagesOnly(true);
+  seedDemoAccount();
+  const list = JSON.parse(localStorage.getItem("high1_reservations_v1") || "[]");
+  const cps = JSON.parse(localStorage.getItem("high1_coupons_v1") || "[]");
+  const { resv, coupons } = buildPackageReservations();
+  const have = new Set(list.map((r) => r.code));
+  const add = resv.filter((r) => !have.has(r.code));
+  const addCodes = new Set(add.map((r) => r.code));
+  put("high1_reservations_v1", list.concat(add));
+  put("high1_coupons_v1", cps.concat(coupons.filter((c) => addCodes.has(c.pkg_resv_code))));
+  if (!silent) {
+    log("패키지 예약 더미 " + add.length + "건 추가 (이미 있던 " + (resv.length - add.length) + "건 건너뜀) — 어드민 예약관리 › 숙소/패키지 예약 · 프런트 마이페이지(demo@high1.com / demo)");
+    PKG_RESV_SCENARIOS.forEach((s) => log(`  ${s.n}. ${s.title}`));
+  }
+  return add.length;
+}
+
 const DEMO_RESV = [
   { code: "BK-20260901-00011", source_mode: "PMS", place_name: "High1 Grand Hotel", room_name: "Deluxe King", product_name: "Deluxe King · Room Only",
     checkin: "2026-09-15", checkout: "2026-09-17", nights: 2, pax: { rooms: [{ adults: 2, children: 0 }] },
@@ -481,6 +829,81 @@ function seedDemoAccount() {
   localStorage.setItem("high1_members_v1", JSON.stringify(mem));
 }
 
+/* FAQ 더미 — 어드민/프런트/모바일 앱의 faqSeedData()와 100% 동일 콘텐츠(원본은 app.js). */
+function faqSeedData() {
+  const now = new Date().toISOString();
+  const IMG = (t, c) => `<p><img src="https://placehold.co/720x360/${c}/ffffff?text=${encodeURIComponent(t)}" alt="${t}"></p>`;
+  const cats = [
+    { id: "fc_ski", name_en: "Ski & Snowboard", name_zh: "滑雪·单板", depth: 1, parent_id: null, order: 1, visibility: "Y", updated: now },
+    { id: "fc_ski_lift", name_en: "Lift Pass", name_zh: "缆车票", depth: 2, parent_id: "fc_ski", order: 1, visibility: "Y", updated: now },
+    { id: "fc_ski_rental", name_en: "Equipment Rental", name_zh: "器材租赁", depth: 2, parent_id: "fc_ski", order: 2, visibility: "Y", updated: now },
+    { id: "fc_ski_lesson", name_en: "Lessons", name_zh: "滑雪课程", depth: 2, parent_id: "fc_ski", order: 3, visibility: "Y", updated: now },
+    { id: "fc_water", name_en: "Water World", name_zh: "水上世界", depth: 1, parent_id: null, order: 2, visibility: "Y", updated: now },
+    { id: "fc_water_ticket", name_en: "Tickets", name_zh: "门票", depth: 2, parent_id: "fc_water", order: 1, visibility: "Y", updated: now },
+    { id: "fc_water_fac", name_en: "Facilities", name_zh: "设施", depth: 2, parent_id: "fc_water", order: 2, visibility: "Y", updated: now },
+    { id: "fc_gondola", name_en: "Gondola", name_zh: "高空缆车", depth: 1, parent_id: null, order: 3, visibility: "Y", updated: now },
+    { id: "fc_booking", name_en: "Booking & Payment", name_zh: "预订与支付", depth: 1, parent_id: null, order: 4, visibility: "Y", updated: now },
+    { id: "fc_cancel", name_en: "Cancellation & Refund", name_zh: "取消与退款", depth: 1, parent_id: null, order: 5, visibility: "Y", updated: now },
+    { id: "fc_account", name_en: "Account & Membership", name_zh: "账户与会员", depth: 1, parent_id: null, order: 6, visibility: "Y", updated: now },
+    { id: "fc_resort", name_en: "Resort & Facilities", name_zh: "度假村与设施", depth: 1, parent_id: null, order: 7, visibility: "Y", updated: now },
+    { id: "fc_resort_dining", name_en: "Dining", name_zh: "餐饮", depth: 2, parent_id: "fc_resort", order: 1, visibility: "Y", updated: now },
+    { id: "fc_resort_parking", name_en: "Parking & Access", name_zh: "停车与交通", depth: 2, parent_id: "fc_resort", order: 2, visibility: "Y", updated: now },
+    { id: "fc_etc", name_en: "Others", name_zh: "其他", depth: 1, parent_id: null, order: 8, visibility: "Y", updated: now },
+  ];
+  let n = 0;
+  const mk = (c1, c2, q, a, pinned) => ({ id: "fq_" + (++n), cat1_id: c1, cat2_id: c2, question_en: q, question_zh: "", answer_en: a, answer_zh: "", pinned: !!pinned, visibility: "Y", order: n, updated: now });
+  const items = [
+    mk("fc_ski", "fc_ski_lift", "How do I use my lift pass?", `<p>Your lift pass is issued as a <strong>digital barcode</strong> immediately after payment. Open <strong>My Bookings</strong> to find it.</p><p>At the resort, show the barcode on your phone screen at the POS kiosk or to a staff member — no paper ticket needed.</p><ul><li>Peak season lifts: 08:30–16:30</li><li>Night session: 18:30–22:00</li><li>Last boarding is 20 minutes before closing.</li></ul>${IMG("High1 Lift Pass", "7c3aed")}<p>If the barcode fails to scan, staff can retrieve your booking with the reservation number in your confirmation email.</p>`, true),
+    mk("fc_ski", "fc_ski_lift", "What are the lift operating hours?", `<p>Lifts run <strong>08:30–16:30</strong> during the day, and selected lifts operate a night session from 18:30 to 22:00. Hours may change with weather and season.</p>`, false),
+    mk("fc_ski", "fc_ski_lift", "Can I get a refund for an unused lift pass?", `<p>Unused lift passes can be <strong>fully refunded</strong> before the valid end date. Once a pass has been scanned (used), it is non-refundable.</p>`, false),
+    mk("fc_ski", "fc_ski_rental", "What equipment can I rent, and how much?", `<p>Our rental shop offers a full range of gear for all levels:</p><ul><li>Ski set (ski + boots + poles)</li><li>Snowboard set (board + boots)</li><li>Helmet, goggles, and wear (jacket &amp; pants)</li></ul>${IMG("Rental Shop Guide", "0ea5e9")}<p>Sizes from kids to adults are available. Bring a photo ID for the deposit. Same-day size exchange is free.</p>`, true),
+    mk("fc_ski", "fc_ski_rental", "Do I need to reserve rental equipment in advance?", `<p>Advance reservation is recommended on weekends and holidays, but walk-ins are accepted based on availability. Reserving online guarantees your size.</p>`, false),
+    mk("fc_ski", "fc_ski_lesson", "Are there ski lessons for beginners?", `<p>Yes. Beginner group lessons run every morning and afternoon, and private lessons can be arranged. Beginners start on gentle slopes with certified instructors.</p>`, false),
+    mk("fc_ski", "fc_ski_lesson", "What languages are lessons available in?", `<p>Lessons are available in <strong>Korean and English</strong>. Chinese-speaking instructors are available on request during peak season.</p>`, false),
+    mk("fc_water", "fc_water_ticket", "What's included in a Water World day pass?", `<p>A Water World day pass gives you access to:</p><ul><li>Indoor and outdoor pools</li><li>Water slides and the wave pool</li><li>Spa and hot spring zones</li></ul>${IMG("Water World Map", "06b6d4")}<p>Towels and lockers are available for rent inside. Please bring a swimsuit and swim cap. The outdoor zone is seasonal and may close in winter.</p>`, true),
+    mk("fc_water", "fc_water_ticket", "Is there a height or age restriction?", `<p>Children under 100&nbsp;cm must be accompanied by an adult, and some slides require a minimum height of 120&nbsp;cm for safety.</p>`, false),
+    mk("fc_water", "fc_water_fac", "Are lockers and towels available?", `<p>Yes. Lockers, towels, and swimwear are available for rent near the entrance. A refundable deposit applies to lockers.</p>`, false),
+    mk("fc_water", "fc_water_fac", "Is there a family or kids zone?", `<p>There is a dedicated kids' zone with shallow pools and gentle slides, plus family changing rooms.</p>`, false),
+    mk("fc_gondola", null, "How long is the gondola ride and what will I see?", `<p>The gondola ride takes about <strong>15 minutes</strong> each way to the summit, offering panoramic views of the ridgeline and, in winter, the snow-covered valleys. A cafe and observation deck await at the top.</p>`, true),
+    mk("fc_gondola", null, "Does the gondola run in bad weather?", `<p>The gondola may pause or stop during strong winds, thunderstorms, or heavy fog for safety. Check same-day notices at the station or in the app.</p>`, false),
+    mk("fc_booking", null, "Which payment methods are accepted?", `<p>We accept major international credit cards (Visa, Mastercard, JCB, American Express) and popular local payment options. All prices are charged in KRW.</p>`, true),
+    mk("fc_booking", null, "Can I book multiple products in one order?", `<p>Yes. Add multiple tickets and products to one cart and check out together — a single confirmation will list every item.</p>`, false),
+    mk("fc_booking", null, "When will I receive my confirmation and coupon?", `<p>Your confirmation email and coupon(s) are issued <strong>immediately after payment</strong>. If you don't see them, check your spam folder or open My Bookings.</p>`, false),
+    mk("fc_cancel", null, "How do I cancel my booking?", `<p>Go to <strong>My Bookings</strong>, open the order, and select the item(s) to cancel. Refund amounts follow each product's cancellation policy shown at checkout.</p>`, true),
+    mk("fc_cancel", null, "How long do refunds take?", `<p>Refunds are returned to your original payment method. Card refunds typically take <strong>3–7 business days</strong> depending on your issuer.</p>`, false),
+    mk("fc_cancel", null, "Can I partially cancel an order?", `<p>Yes. For orders with multiple coupons, you can cancel selected units while keeping the rest. Open the order in My Bookings and choose the units to cancel.</p>`, false),
+    mk("fc_account", null, "Do I need an account to book?", `<p>You can browse without an account, but a login is required to complete a booking so we can issue and manage your coupons.</p>`, false),
+    mk("fc_account", null, "How do I reset my password?", `<p>On the login screen, tap <strong>Forgot password</strong> and follow the email link to set a new one.</p>`, false),
+    mk("fc_resort", "fc_resort_dining", "What dining options are available at the resort?", `<p>The resort offers Korean, Western, and Asian dining, cafes, and convenience stores. Operating hours vary by outlet and season.</p>`, false),
+    mk("fc_resort", "fc_resort_parking", "Is parking available and is it free?", `<p>On-site parking is available. Standard parking is <strong>free</strong>; some premium areas may charge a fee during peak periods.</p>`, false),
+    mk("fc_etc", null, "Where can I find lost items?", `<p>Please contact the information desk or CS Center with the date and location. Found items are held for 30 days.</p>`, false),
+  ];
+  return { cats, items };
+}
+
+/* 투어 더미 — 어드민 tourSeedData()·tourSeedOrders()·tourSeedRates() v7 결과 그대로(2026-10-01 추출) */
+const TOUR_SEED = {"cats":[{"id":"tcat_day","name_en":"Day Tour","name_zh":"一日游","order":1,"updated":"2026-10-26T02:38:59.926Z","visibility":"Y"},{"id":"tcat_private","name_en":"Private Tour","name_zh":"私人团","order":2,"updated":"2026-10-26T02:38:59.926Z","visibility":"Y"}],"orders":[{"bookers":[{"email":"demo1@example.com","first_name":"GUEST 1","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-05","demo":true,"id":"TR-20260925-00001","lang":"EN","option_id":"topt_a","pay_status":"paid","pickup_id":"tstop_dep_hongik","product_id":"tprd_high1_ski_day","qty":[{"count":2,"deposit":80360,"margin":{"t":"rate","v":18},"qty_type":"tqty_a_ski","sell_price":98000}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo2@example.com","first_name":"GUEST 2","last_name":"DEMO","messenger":null,"nationality":"China","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-05","demo":true,"id":"TR-20260925-00002","lang":"ZH","option_id":"topt_a","pay_status":"paid","pickup_id":"tstop_dep_myeongdong","product_id":"tprd_high1_ski_day","qty":[{"count":1,"deposit":84460,"margin":{"t":"rate","v":18},"qty_type":"tqty_a_sb","sell_price":103000}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo3@example.com","first_name":"GUEST 3","last_name":"DEMO","messenger":null,"nationality":"Korea","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-05","demo":true,"id":"TR-20260925-00003","lang":"KO","option_id":"topt_b","pay_status":"paid","pickup_id":"tstop_dep_hongik","product_id":"tprd_high1_ski_day","qty":[{"count":3,"deposit":72730,"margin":{"t":"rate","v":18},"qty_type":"tqty_b_ski","sell_price":88700},{"count":1,"deposit":76830,"margin":{"t":"rate","v":18},"qty_type":"tqty_b_sb","sell_price":93700}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo4@example.com","first_name":"GUEST 4","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-05","demo":true,"id":"TR-20260925-00004","lang":"EN","option_id":"topt_d","pay_status":"paid","pickup_id":"tstop_dep_hongik","product_id":"tprd_high1_ski_day","qty":[{"count":1,"deposit":27300,"margin":{"t":"rate","v":18},"qty_type":"tqty_d_ow","sell_price":33300},{"count":2,"deposit":38290,"margin":{"t":"rate","v":18},"qty_type":"tqty_d_rt","sell_price":46700}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo5@example.com","first_name":"GUEST 5","last_name":"DEMO","messenger":null,"nationality":"China","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-06","demo":true,"id":"TR-20260925-00005","lang":"ZH","option_id":"topt_c","pay_status":"paid","pickup_id":"tstop_dep_myeongdong","product_id":"tprd_high1_ski_day","qty":[{"count":1,"deposit":50840,"margin":{"t":"rate","v":18},"qty_type":"tqty_c_adult","sell_price":62000}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo6@example.com","first_name":"GUEST 6","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-12","demo":true,"id":"TR-20260925-00006","lang":"EN","option_id":"topt_a","pay_status":"paid","pickup_id":"tstop_dep_hongik","product_id":"tprd_high1_ski_day","qty":[{"count":3,"deposit":80360,"margin":{"t":"rate","v":18},"qty_type":"tqty_a_ski","sell_price":98000}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo7@example.com","first_name":"GUEST 7","last_name":"DEMO","messenger":null,"nationality":"China","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-12","demo":true,"id":"TR-20260925-00007","lang":"ZH","option_id":"topt_a","pay_status":"paid","pickup_id":"tstop_dep_hongik","product_id":"tprd_high1_ski_day","qty":[{"count":2,"deposit":84460,"margin":{"t":"rate","v":18},"qty_type":"tqty_a_sb","sell_price":103000}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo8@example.com","first_name":"GUEST 8","last_name":"DEMO","messenger":null,"nationality":"Korea","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-19","demo":true,"id":"TR-20260925-00008","lang":"KO","option_id":"topt_c","pay_status":"paid","pickup_id":"tstop_dep_myeongdong","product_id":"tprd_high1_ski_day","qty":[{"count":4,"deposit":50840,"margin":{"t":"rate","v":18},"qty_type":"tqty_c_adult","sell_price":62000},{"count":2,"deposit":41000,"margin":{"t":"rate","v":18},"qty_type":"tqty_c_child","sell_price":50000}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo9@example.com","first_name":"GUEST 9","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"cancelled":[{"at":"2026-09-27T09:00:00","by":"customer","count":2,"deposit":80360,"margin":{"t":"rate","v":18},"qty_type":"tqty_a_ski","reason":"CHANGE_OF_MIND","refund":196000,"sell_price":98000}],"cancelled_at":"2026-09-27T09:00:00","created_at":"2026-09-25T10:00:00","date":"2026-12-19","demo":true,"id":"TR-20260925-00009","lang":"EN","option_id":"topt_a","pay_status":"refunded","pickup_id":"tstop_dep_myeongdong","product_id":"tprd_high1_ski_day","qty":[],"request":"","status":"CANCELLED"},{"bookers":[{"email":"demo10@example.com","first_name":"GUEST 10","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-12","demo":true,"dropoff_custom":{"place":"Myeongdong Station Exit 6"},"id":"TR-20260925-00010","lang":"EN","option_id":"topt_pa","pay_status":"paid","pickup_custom":{"place":"Lotte Hotel Seoul, main entrance","time":"06:30"},"pickup_id":"tstop_pdep_a","product_id":"tprd_high1_ski_private","qty":[{"count":1,"deposit":320000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pa_van","sell_price":390250}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo11@example.com","first_name":"GUEST 11","last_name":"DEMO","messenger":null,"nationality":"China","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-19","demo":true,"dropoff_custom":{"place":"Hongik Univ. Station Exit 8"},"id":"TR-20260925-00011","lang":"ZH","option_id":"topt_pa","pay_status":"paid","pickup_id":"tstop_pdep_a_hongik","product_id":"tprd_high1_ski_private","qty":[{"count":1,"deposit":320000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pa_van","sell_price":390250}],"request":"","status":"CONFIRMED"},{"bookers":[{"email":"demo12@example.com","first_name":"GUEST 12","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2026-12-20","demo":true,"dropoff_custom":{"place":"Signiel Seoul (Lotte World Tower)"},"id":"TR-20260925-00012","lang":"EN","option_id":"topt_pb","pay_status":"paid","pickup_custom":{"place":"Signiel Seoul (Lotte World Tower)","time":"07:10"},"pickup_id":"tstop_pdep_b","product_id":"tprd_high1_ski_private","qty":[{"count":2,"deposit":230000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pb_van","sell_price":280490}],"request":"Two vans, please keep them together.","status":"CONFIRMED"},{"bookers":[{"email":"demo13@example.com","first_name":"GUEST 13","last_name":"DEMO","messenger":null,"nationality":"Korea","phone":"+00-000-0000"}],"cancelled":[{"at":"2026-10-10T11:00:00","by":"op","count":1,"deposit":230000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pb_van","reason":"OPERATION","refund":280490,"sell_price":280490}],"created_at":"2026-09-25T10:00:00","date":"2026-12-27","demo":true,"dropoff_custom":{"place":"Seoul Station, Exit 1"},"id":"TR-20260925-00013","lang":"KO","option_id":"topt_pb","pay_status":"partial_refunded","pickup_custom":{"place":"Grand Hyatt Seoul, lobby","time":"06:00"},"pickup_id":"tstop_pdep_b","product_id":"tprd_high1_ski_private","qty":[{"count":1,"deposit":230000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pb_van","sell_price":280490}],"request":"","status":"PARTIAL"},{"bookers":[{"email":"demo14@example.com","first_name":"GUEST 14","last_name":"DEMO","messenger":null,"nationality":"United States","phone":"+00-000-0000"}],"cancelled":[{"at":"2026-10-10T11:00:00","by":"customer","count":1,"deposit":320000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pa_van","reason":"CHANGE_OF_MIND","refund":390250,"sell_price":390250}],"cancelled_at":"2026-10-10T11:00:00","created_at":"2026-09-25T10:00:00","date":"2027-01-09","demo":true,"dropoff_custom":{"place":"Lotte Hotel Seoul"},"id":"TR-20260925-00014","lang":"EN","option_id":"topt_pa","pay_status":"refunded","pickup_custom":{"place":"The Shilla Seoul","time":"06:20"},"pickup_id":"tstop_pdep_a","product_id":"tprd_high1_ski_private","qty":[],"request":"","status":"CANCELLED"},{"bookers":[{"email":"demo15@example.com","first_name":"GUEST 15","last_name":"DEMO","messenger":null,"nationality":"China","phone":"+00-000-0000"}],"created_at":"2026-09-25T10:00:00","date":"2027-02-14","demo":true,"dropoff_custom":{"place":"Hongik Univ. Station Exit 9"},"id":"TR-20260925-00015","lang":"ZH","option_id":"topt_pb","pay_status":"paid","pickup_custom":{"place":"12 Yeonhui-ro, Mapo-gu (Airbnb)","time":"08:30"},"pickup_id":"tstop_pdep_b","product_id":"tprd_high1_ski_private","qty":[{"count":1,"deposit":230000,"margin":{"t":"rate","v":18},"qty_type":"tqty_pb_van","sell_price":280490}],"request":"We have 2 kids (5 and 8). Child seats needed.","status":"CONFIRMED"}],"products":[{"category_id":"tcat_day","code":"TP-0001","content":{"guide_en":"<h3>Lift &amp; gondola by option</h3><p><strong>Options A &amp; B:</strong> all lifts and gondolas at High1 Resort are available.</p><p><strong>Option C:</strong> only the Valley Condo gondola is available. Lift passes are not included — a valid ticket is required to enter the slopes.</p><h3>Slopes for beginners</h3><ul><li>Athena 3 — beginner, 1,809 m</li><li>Athena 3-1 — beginner, 1,162 m</li></ul><h3>Lounge</h3><p>A dedicated information desk operates in the foreign-visitor lounge (language support, coffee, tea).</p><h3>On-site rental prices</h3><ul><li>Visor (helmet + goggles): ₩20,000</li><li>Helmet: ₩10,000</li><li>Gloves: ₩5,000 (Demo)</li></ul><h3>What to bring</h3><ul><li>Passport (required for rental)</li><li>Warm inner layers, gloves and a neck warmer</li><li>Sunscreen and lip balm</li></ul>","guide_zh":"","overview_en":"Premium day trip: enjoy a full day of skiing at High1 Resort, one of Korea's largest ski resorts, with round-trip transfers from Seoul. Beginners can use the Valley Condo lift for free, and the long, gentle courses make it easy to learn. Your guide takes care of everything from the moment you board the bus — rental, lift pass and lessons are all arranged in advance, so you can spend more time on the snow.","overview_zh":"高端一日游：从首尔往返，在韩国最大的滑雪场之一High1度假村畅滑一整天。初学者可免费使用Valley Condo吊椅，长而平缓的雪道便于学习。从上车起导游全程照顾，租赁、缆车票和课程均已提前安排。","policy_en":"<ul><li>Children under 7 must be accompanied by an adult. (Demo)</li><li>The schedule may change due to road or weather conditions. (Demo)</li></ul>","policy_zh":"","story_en":"<h3>The ultimate High1 ski experience</h3><p>As an official tour partner of High1 Resort, we run a day ski tour that puts your safety and comfort first.</p><ul><li><strong>Full-day care</strong> — your guide manages the whole schedule from the moment you board the bus.</li><li><strong>No crowds</strong> — enjoy wide slopes in a quiet, uncrowded environment.</li><li><strong>Certified instructors</strong> — ISIA-certified instructors teach in several languages.</li></ul><p><img src=\"https://placehold.co/960x480/7c3aed/ffffff?text=High1%20Ski%20Day%20Tour%20(Demo)\" alt=\"\"></p><h3>Not all slopes open in March</h3><p>High1 has 16 slopes in total, but only 3–4 slopes are usually open in March. Please check before you book a late-season date.</p><p><img src=\"https://placehold.co/960x480/1e3a8a/ffffff?text=High1%20Slopes%20(Demo)\" alt=\"\"></p><h3>Why travelers choose this tour</h3><p>Rental, lift pass and lesson are prepared before you arrive, so there is no waiting in line at the resort. The guide speaks English, Chinese and Korean.</p>","story_zh":""},"created_at":"2026-10-26T02:38:59.926Z","days":1,"free_cancel":{"unit":"DAY","value":2},"guide_langs":["EN","ZH","KO"],"id":"tprd_high1_ski_day","images":{"mo":[{"data_url":"https://placehold.co/750x900/1e3a8a/ffffff?text=Detail%20MO%201%20(Demo)","demo":true,"name":"Detail MO 1 (Demo)"},{"data_url":"https://placehold.co/1200x800/0ea5e9/ffffff?text=Slope%20View%20(Demo)","demo":true,"name":"Slope View (Demo)"},{"data_url":"https://placehold.co/1200x800/06b6d4/ffffff?text=Gondola%20(Demo)","demo":true,"name":"Gondola (Demo)"},{"data_url":"https://placehold.co/1200x800/0284c7/ffffff?text=Ski%20Lesson%20(Demo)","demo":true,"name":"Ski Lesson (Demo)"},{"data_url":"https://placehold.co/1200x800/0369a1/ffffff?text=Lounge%20(Demo)","demo":true,"name":"Lounge (Demo)"},{"data_url":"https://placehold.co/1200x800/7c3aed/ffffff?text=Snow%20World%20(Demo)","demo":true,"name":"Snow World (Demo)"},{"data_url":"https://placehold.co/1200x800/1e3a8a/ffffff?text=Night%20Skiing%20(Demo)","demo":true,"name":"Night Skiing (Demo)"}],"pc":[{"data_url":"https://placehold.co/1600x600/1e3a8a/ffffff?text=Detail%20PC%201%20(Demo)","demo":true,"name":"Detail PC 1 (Demo)"},{"data_url":"https://placehold.co/1200x800/0ea5e9/ffffff?text=Slope%20View%20(Demo)","demo":true,"name":"Slope View (Demo)"},{"data_url":"https://placehold.co/1200x800/06b6d4/ffffff?text=Gondola%20(Demo)","demo":true,"name":"Gondola (Demo)"},{"data_url":"https://placehold.co/1200x800/0284c7/ffffff?text=Ski%20Lesson%20(Demo)","demo":true,"name":"Ski Lesson (Demo)"},{"data_url":"https://placehold.co/1200x800/0369a1/ffffff?text=Lounge%20(Demo)","demo":true,"name":"Lounge (Demo)"},{"data_url":"https://placehold.co/1200x800/7c3aed/ffffff?text=Snow%20World%20(Demo)","demo":true,"name":"Snow World (Demo)"},{"data_url":"https://placehold.co/1200x800/1e3a8a/ffffff?text=Night%20Skiing%20(Demo)","demo":true,"name":"Night Skiing (Demo)"}]},"meeting_type":"MEETING_POINT","name_en":"High1 Resort Ski & Snow World Day Tour (from Seoul)","name_zh":"High1度假村滑雪&雪世界一日游（首尔出发）","options":[{"dates":{"add":["2027-03-07"],"exclude":["2026-12-25"],"from":"2026-12-05","to":"2027-03-01","weekdays":[0,1,2,3,4,5,6]},"excluded":[{"en":"Accommodation","zh":"住宿"},{"en":"Meals and drinks","zh":"餐饮"},{"en":"Personal expenses","zh":"个人消费"},{"en":"Travel insurance","zh":"旅行保险"},{"en":"Helmet, goggles and gloves","zh":"头盔、护目镜和手套"}],"id":"topt_a","included":[{"en":"Round-trip shuttle bus from Seoul","zh":"首尔往返班车"},{"en":"English / Chinese / Korean guide","zh":"英语/中文/韩语导游"},{"en":"Ski or snowboard equipment","zh":"滑雪或单板装备"},{"en":"Ski wear (jacket & pants)","zh":"滑雪服（上衣和裤子）"},{"en":"Lift & gondola pass (all day)","zh":"吊椅和缆车通票（全天）"},{"en":"1-hour small-group lesson (max. 10)","zh":"1小时小班课程（最多10人）"},{"en":"Lounge with free coffee, tea and water","zh":"休息室（免费咖啡、茶和饮用水）"}],"itin":{"arr_notice_en":"Arrival times may vary with traffic and weather.","arr_notice_zh":"抵达时间视交通和天气情况而定。","arrivals":[{"detail_en":"<p>Drop-off near Myeongdong Station Exit 1. Time may vary with traffic.</p>","detail_zh":"<p>明洞站1号出口附近下车。时间视交通情况而定。</p>","id":"tstop_arr_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"19:10"},{"detail_en":"<p>Final drop-off near Hongik Univ. Station Exit 8.</p>","detail_zh":"<p>弘大入口站8号出口附近终点下车。</p>","id":"tstop_arr_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"19:30"}],"departures":[{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Hongik%20Univ.%20Stn%20Exit%208%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Go straight 100 m from Exit 8 and meet in front of Starbucks (Airport Railroad branch).</p>","detail_zh":"<p>8号出口直行100米，在星巴克（机场铁路店）前集合。</p>","id":"tstop_dep_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"06:40"},{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Myeongdong%20Stn%20Exit%201%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Meet in front of Myeongdong Station Exit 1.</p>","detail_zh":"<p>在明洞站1号出口前集合。</p>","id":"tstop_dep_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"07:00"}],"notice_en":"Please arrive at the meeting point 10 minutes before departure. No refund for no-shows or late arrivals.","notice_zh":"请于出发前10分钟到达集合地点。未到场或迟到不予退款。","programs":[{"desc_en":"Pick up your ski or snowboard gear and ski wear. Staff help you find the right size.","desc_zh":"领取滑雪或单板装备及滑雪服，工作人员协助挑选尺码。","id":"tprg_a_rental","images":[{"data_url":"https://placehold.co/640x420/0f766e/ffffff?text=Rental%20Shop%20(Demo)","demo":true,"name":"Rental Shop (Demo)"},{"data_url":"https://placehold.co/640x420/115e59/ffffff?text=Ski%20Wear%20Corner%20(Demo)","demo":true,"name":"Ski Wear Corner (Demo)"},{"data_url":"https://placehold.co/640x420/134e4a/ffffff?text=Boots%20Fitting%20(Demo)","demo":true,"name":"Boots Fitting (Demo)"},{"data_url":"https://placehold.co/640x420/0e7490/ffffff?text=Helmet%20Rack%20(Demo)","demo":true,"name":"Helmet Rack (Demo)"},{"data_url":"https://placehold.co/640x420/155e75/ffffff?text=Snowboard%20Zone%20(Demo)","demo":true,"name":"Snowboard Zone (Demo)"}],"name_en":"High1 Ski Rental Shop","name_zh":"High1滑雪租赁店","stay_min":30,"time_from":"09:30","time_to":"10:00"},{"desc_en":"Small-group lesson with an ISIA-certified instructor (max. 10 people).","desc_zh":"由ISIA认证教练授课的小班课程（最多10人）。","id":"tprg_a_lesson","images":[{"data_url":"https://placehold.co/640x420/1d4ed8/ffffff?text=Ski%20Lesson%201%20(Demo)","demo":true,"name":"Ski Lesson 1 (Demo)"},{"data_url":"https://placehold.co/640x420/1e40af/ffffff?text=Ski%20Lesson%202%20(Demo)","demo":true,"name":"Ski Lesson 2 (Demo)"}],"name_en":"1-hour Ski Lesson","name_zh":"1小时滑雪课程","stay_min":60,"time_from":"10:30","time_to":"11:30"},{"desc_en":"Enjoy the slopes at your own pace. Your guide stays at the lounge for help.","desc_zh":"按自己的节奏畅滑，导游在休息室随时提供帮助。","id":"tprg_a_free","images":[],"name_en":"Free Skiing at High1 Resort","name_zh":"High1度假村自由滑雪","stay_min":300,"time_from":"11:30","time_to":"16:30"}]},"margin":{"type":"rate","value":18},"max_pax":20,"min_pax":4,"name_en":"Shuttle + Guide + Ski Gear + Ski Wear + Lift & Gondola + 1-hr Lesson","name_zh":"班车+导游+滑雪装备+滑雪服+吊椅缆车+1小时课程","order":1,"qty_types":[{"base_price":80360,"id":"tqty_a_ski","name_en":"Ski","name_zh":"滑雪"},{"base_price":84460,"id":"tqty_a_sb","name_en":"Snowboard","name_zh":"单板滑雪"}],"visibility":"Y"},{"dates":{"add":[],"exclude":[],"from":"2026-12-05","to":"2027-03-01","weekdays":[0,1,2,3,4,5,6]},"excluded":[{"en":"1-hour small-group lesson (max. 10)","zh":"1小时小班课程（最多10人）"},{"en":"Accommodation","zh":"住宿"},{"en":"Meals and drinks","zh":"餐饮"},{"en":"Personal expenses","zh":"个人消费"},{"en":"Travel insurance","zh":"旅行保险"},{"en":"Helmet, goggles and gloves","zh":"头盔、护目镜和手套"}],"id":"topt_b","included":[{"en":"Round-trip shuttle bus from Seoul","zh":"首尔往返班车"},{"en":"English / Chinese / Korean guide","zh":"英语/中文/韩语导游"},{"en":"Ski or snowboard equipment","zh":"滑雪或单板装备"},{"en":"Ski wear (jacket & pants)","zh":"滑雪服（上衣和裤子）"},{"en":"Lift & gondola pass (all day)","zh":"吊椅和缆车通票（全天）"},{"en":"Lounge with free coffee, tea and water","zh":"休息室（免费咖啡、茶和饮用水）"}],"itin":{"arr_notice_en":"Arrival times may vary with traffic and weather.","arr_notice_zh":"抵达时间视交通和天气情况而定。","arrivals":[{"detail_en":"<p>Drop-off near Myeongdong Station Exit 1. Time may vary with traffic.</p>","detail_zh":"<p>明洞站1号出口附近下车。时间视交通情况而定。</p>","id":"tstop_arr_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"19:10"},{"detail_en":"<p>Final drop-off near Hongik Univ. Station Exit 8.</p>","detail_zh":"<p>弘大入口站8号出口附近终点下车。</p>","id":"tstop_arr_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"19:30"}],"departures":[{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Hongik%20Univ.%20Stn%20Exit%208%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Go straight 100 m from Exit 8 and meet in front of Starbucks (Airport Railroad branch).</p>","detail_zh":"<p>8号出口直行100米，在星巴克（机场铁路店）前集合。</p>","id":"tstop_dep_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"06:40"},{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Myeongdong%20Stn%20Exit%201%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Meet in front of Myeongdong Station Exit 1.</p>","detail_zh":"<p>在明洞站1号出口前集合。</p>","id":"tstop_dep_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"07:00"}],"notice_en":"Please arrive at the meeting point 10 minutes before departure. No refund for no-shows or late arrivals.","notice_zh":"请于出发前10分钟到达集合地点。未到场或迟到不予退款。","programs":[{"desc_en":"Pick up your ski or snowboard gear and ski wear. Staff help you find the right size.","desc_zh":"领取滑雪或单板装备及滑雪服，工作人员协助挑选尺码。","id":"tprg_b_rental","images":[{"data_url":"https://placehold.co/640x420/0f766e/ffffff?text=Rental%20Shop%20(Demo)","demo":true,"name":"Rental Shop (Demo)"},{"data_url":"https://placehold.co/640x420/115e59/ffffff?text=Ski%20Wear%20Corner%20(Demo)","demo":true,"name":"Ski Wear Corner (Demo)"},{"data_url":"https://placehold.co/640x420/134e4a/ffffff?text=Boots%20Fitting%20(Demo)","demo":true,"name":"Boots Fitting (Demo)"}],"name_en":"High1 Ski Rental Shop","name_zh":"High1滑雪租赁店","stay_min":30,"time_from":"09:30","time_to":"10:00"},{"desc_en":"Enjoy the slopes at your own pace. Your guide stays at the lounge for help.","desc_zh":"按自己的节奏畅滑，导游在休息室随时提供帮助。","id":"tprg_b_free","images":[],"name_en":"Free Skiing at High1 Resort","name_zh":"High1度假村自由滑雪","stay_min":390,"time_from":"10:00","time_to":"16:30"}]},"margin":{"type":"rate","value":18},"max_pax":20,"min_pax":4,"name_en":"Shuttle + Guide + Ski Gear + Ski Wear + Lift & Gondola (No Lesson)","name_zh":"班车+导游+滑雪装备+滑雪服+吊椅缆车（不含课程）","order":2,"qty_types":[{"base_price":72730,"id":"tqty_b_ski","name_en":"Ski","name_zh":"滑雪"},{"base_price":76830,"id":"tqty_b_sb","name_en":"Snowboard","name_zh":"单板滑雪"}],"visibility":"Y"},{"dates":{"add":[],"exclude":[],"from":"2026-12-05","to":"2027-03-01","weekdays":[0,6]},"excluded":[{"en":"Ski or snowboard equipment","zh":"滑雪或单板装备"},{"en":"Ski wear (jacket & pants)","zh":"滑雪服（上衣和裤子）"},{"en":"Lift & gondola pass (all day)","zh":"吊椅和缆车通票（全天）"},{"en":"1-hour small-group lesson (max. 10)","zh":"1小时小班课程（最多10人）"},{"en":"Meals and drinks","zh":"餐饮"},{"en":"Personal expenses","zh":"个人消费"},{"en":"Travel insurance","zh":"旅行保险"}],"id":"topt_c","included":[{"en":"Round-trip shuttle bus from Seoul","zh":"首尔往返班车"},{"en":"English / Chinese / Korean guide","zh":"英语/中文/韩语导游"},{"en":"Snow World admission","zh":"雪世界门票"},{"en":"Lounge with free coffee, tea and water","zh":"休息室（免费咖啡、茶和饮用水）"}],"itin":{"arr_notice_en":"Arrival times may vary with traffic and weather.","arr_notice_zh":"抵达时间视交通和天气情况而定。","arrivals":[{"detail_en":"<p>Drop-off near Myeongdong Station Exit 1. Time may vary with traffic.</p>","detail_zh":"<p>明洞站1号出口附近下车。时间视交通情况而定。</p>","id":"tstop_arr_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"19:10"},{"detail_en":"<p>Final drop-off near Hongik Univ. Station Exit 8.</p>","detail_zh":"<p>弘大入口站8号出口附近终点下车。</p>","id":"tstop_arr_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"19:30"}],"departures":[{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Hongik%20Univ.%20Stn%20Exit%208%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Go straight 100 m from Exit 8 and meet in front of Starbucks (Airport Railroad branch).</p>","detail_zh":"<p>8号出口直行100米，在星巴克（机场铁路店）前集合。</p>","id":"tstop_dep_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"06:40"},{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Myeongdong%20Stn%20Exit%201%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Meet in front of Myeongdong Station Exit 1.</p>","detail_zh":"<p>在明洞站1号出口前集合。</p>","id":"tstop_dep_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"07:00"}],"notice_en":"Please arrive at the meeting point 10 minutes before departure. No refund for no-shows or late arrivals.","notice_zh":"请于出发前10分钟到达集合地点。未到场或迟到不予退款。","programs":[{"desc_en":"Winter playground with sledding, snow tubing and snow play for all ages.","desc_zh":"适合全年龄的冬季乐园，可体验雪橇、雪圈和玩雪。","id":"tprg_c_snow","images":[{"data_url":"https://placehold.co/640x420/0369a1/ffffff?text=Snow%20World%201%20(Demo)","demo":true,"name":"Snow World 1 (Demo)"},{"data_url":"https://placehold.co/640x420/075985/ffffff?text=Snow%20World%202%20(Demo)","demo":true,"name":"Snow World 2 (Demo)"}],"name_en":"High1 Snow World","name_zh":"High1雪世界","stay_min":390,"time_from":"09:30","time_to":"16:00"}]},"margin":{"type":"rate","value":18},"max_pax":6,"min_pax":2,"name_en":"Snow World (Winter Playground) + Shuttle + Guide","name_zh":"雪世界（冬季乐园）+班车+导游","order":3,"qty_types":[{"base_price":50840,"id":"tqty_c_adult","name_en":"Adult","name_zh":"成人"},{"base_price":41000,"id":"tqty_c_child","name_en":"Child","name_zh":"儿童"}],"visibility":"Y"},{"dates":{"add":[],"exclude":[],"from":"2026-12-05","to":"2027-03-01","weekdays":[0,1,2,3,4,5,6]},"excluded":[{"en":"Ski or snowboard equipment","zh":"滑雪或单板装备"},{"en":"Ski wear (jacket & pants)","zh":"滑雪服（上衣和裤子）"},{"en":"Lift & gondola pass (all day)","zh":"吊椅和缆车通票（全天）"},{"en":"1-hour small-group lesson (max. 10)","zh":"1小时小班课程（最多10人）"},{"en":"Snow World admission","zh":"雪世界门票"},{"en":"Lounge with free coffee, tea and water","zh":"休息室（免费咖啡、茶和饮用水）"},{"en":"Meals and drinks","zh":"餐饮"},{"en":"Personal expenses","zh":"个人消费"},{"en":"Travel insurance","zh":"旅行保险"}],"id":"topt_d","included":[{"en":"Round-trip shuttle bus from Seoul","zh":"首尔往返班车"},{"en":"English / Chinese / Korean guide","zh":"英语/中文/韩语导游"}],"itin":{"arr_notice_en":"Arrival times may vary with traffic and weather.","arr_notice_zh":"抵达时间视交通和天气情况而定。","arrivals":[{"detail_en":"<p>Drop-off near Myeongdong Station Exit 1. Time may vary with traffic.</p>","detail_zh":"<p>明洞站1号出口附近下车。时间视交通情况而定。</p>","id":"tstop_arr_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"19:10"},{"detail_en":"<p>Final drop-off near Hongik Univ. Station Exit 8.</p>","detail_zh":"<p>弘大入口站8号出口附近终点下车。</p>","id":"tstop_arr_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"19:30"}],"departures":[{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Hongik%20Univ.%20Stn%20Exit%208%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Go straight 100 m from Exit 8 and meet in front of Starbucks (Airport Railroad branch).</p>","detail_zh":"<p>8号出口直行100米，在星巴克（机场铁路店）前集合。</p>","id":"tstop_dep_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"06:40"},{"detail_en":"<p><img src=\"https://placehold.co/560x280/e2e8f0/475569?text=Map%20-%20Myeongdong%20Stn%20Exit%201%20(Demo)\" alt=\"\" style=\"max-width:100%;height:auto;display:block;border-radius:6px;margin:8px 0;\" /></p><p>Meet in front of Myeongdong Station Exit 1.</p>","detail_zh":"<p>在明洞站1号出口前集合。</p>","id":"tstop_dep_myeongdong","map_url":"https://maps.google.com/?q=Myeongdong%20Station%20Exit%201","name_en":"Myeongdong Station Exit 1","name_zh":"明洞站1号出口","time":"07:00"}],"notice_en":"Please arrive at the meeting point 10 minutes before departure. No refund for no-shows or late arrivals.","notice_zh":"请于出发前10分钟到达集合地点。未到场或迟到不予退款。","programs":[]},"margin":{"type":"rate","value":18},"max_pax":"","min_pax":1,"name_en":"Round-trip Shuttle Bus + Guide","name_zh":"往返班车+导游","order":4,"qty_types":[{"base_price":27300,"id":"tqty_d_ow","name_en":"One-way","name_zh":"单程"},{"base_price":38290,"id":"tqty_d_rt","name_en":"Round-trip","name_zh":"往返"}],"visibility":"Y"}],"sale_end_date":"2027-03-15","sale_start_date":"2026-09-01","tour_type":"JOIN","updated_at":"2026-10-26T02:38:59.926Z","visibility":"Y"},{"category_id":"tcat_private","code":"TP-0002","content":{"guide_en":"<h3>How pickup works</h3><p>Choose your departure time and enter your hotel or address when booking. Then enter your drop-off place. (Demo)</p>","guide_zh":"","overview_en":"Private day trip for your group only: our driver picks you up at your hotel in Seoul and takes you to High1 Resort and back. Choose your own pickup time and place. (Demo)","overview_zh":"仅限您一行的私人一日游：司机在首尔酒店接您前往High1度假村并送回。接送时间和地点由您自选。（演示）","policy_en":"<ul><li>Pickup is available within Seoul only. (Demo)</li></ul>","policy_zh":"","story_en":"<h3>Your own van, your own time</h3><p>No waiting for other travelers. Pick a time that suits you and we will come to your hotel. (Demo)</p>","story_zh":""},"created_at":"2026-10-26T02:38:59.926Z","days":1,"free_cancel":{"unit":"DAY","value":3},"guide_langs":["EN","ZH"],"id":"tprd_high1_ski_private","images":{"mo":[{"data_url":"https://placehold.co/750x900/4c1d95/ffffff?text=Private%20Detail%20MO%201%20(Demo)","demo":true,"name":"Private Detail MO 1 (Demo)"},{"data_url":"https://placehold.co/1200x800/4c1d95/ffffff?text=Private%20Van%20(Demo)","demo":true,"name":"Private Van (Demo)"},{"data_url":"https://placehold.co/1200x800/0ea5e9/ffffff?text=Slope%20View%20(Demo)","demo":true,"name":"Slope View (Demo)"},{"data_url":"https://placehold.co/1200x800/06b6d4/ffffff?text=Gondola%20(Demo)","demo":true,"name":"Gondola (Demo)"},{"data_url":"https://placehold.co/1200x800/0369a1/ffffff?text=Lounge%20(Demo)","demo":true,"name":"Lounge (Demo)"}],"pc":[{"data_url":"https://placehold.co/1600x600/4c1d95/ffffff?text=Private%20Detail%20PC%201%20(Demo)","demo":true,"name":"Private Detail PC 1 (Demo)"},{"data_url":"https://placehold.co/1200x800/4c1d95/ffffff?text=Private%20Van%20(Demo)","demo":true,"name":"Private Van (Demo)"},{"data_url":"https://placehold.co/1200x800/0ea5e9/ffffff?text=Slope%20View%20(Demo)","demo":true,"name":"Slope View (Demo)"},{"data_url":"https://placehold.co/1200x800/06b6d4/ffffff?text=Gondola%20(Demo)","demo":true,"name":"Gondola (Demo)"},{"data_url":"https://placehold.co/1200x800/0369a1/ffffff?text=Lounge%20(Demo)","demo":true,"name":"Lounge (Demo)"}]},"meeting_type":"CUSTOMER_PICKUP","name_en":"High1 Resort Private Ski Day Tour with Hotel Pickup (Seoul)","name_zh":"High1度假村私人滑雪一日游（首尔酒店接送）","options":[{"dates":{"add":[],"exclude":[],"from":"2026-12-05","to":"2027-03-01","weekdays":[0,1,2,3,4,5,6]},"excluded":[{"en":"1-hour small-group lesson (max. 10)","zh":"1小时小班课程（最多10人）"},{"en":"Meals and drinks","zh":"餐饮"},{"en":"Personal expenses","zh":"个人消费"},{"en":"Travel insurance","zh":"旅行保险"},{"en":"Helmet, goggles and gloves","zh":"头盔、护目镜和手套"}],"id":"topt_pa","included":[{"en":"English / Chinese / Korean guide","zh":"英语/中文/韩语导游"},{"en":"Ski or snowboard equipment","zh":"滑雪或单板装备"},{"en":"Ski wear (jacket & pants)","zh":"滑雪服（上衣和裤子）"},{"en":"Lift & gondola pass (all day)","zh":"吊椅和缆车通票（全天）"},{"en":"Lounge with free coffee, tea and water","zh":"休息室（免费咖啡、茶和饮用水）"},{"en":"Private van with driver (up to 4 guests)","zh":"私人专车含司机（最多4人）"}],"itin":{"arr_notice_en":"We do not guarantee an arrival time. Arrival depends on traffic and weather.","arr_notice_zh":"不保证抵达时间，视交通和天气情况而定。","arrivals":[{"detail_en":"<p>Enter your drop-off place (hotel name or address) when booking. (Demo)</p>","detail_zh":"<p>预订时请填写下车地点（酒店名或地址）。（演示）</p>","id":"tstop_parr_a","kind":"CUSTOMER","map_url":"","name_en":"Drop-off at your chosen location","name_zh":"送至您指定的地点","time":""}],"departures":[{"detail_en":"<p>We pick you up anywhere in Seoul (Gangnam, Jongno, Jung-gu, Mapo, Yongsan, Songpa). Enter your departure time and your hotel name or address when booking. Your driver will message you the evening before. (Demo)</p>","detail_zh":"<p>首尔市内（江南、钟路、中区、麻浦、龙山、松坡）均可接送。预订时请填写出发时间及酒店名称或地址。司机将于前一晚与您联系。（演示）</p>","id":"tstop_pdep_a","kind":"CUSTOMER","map_url":"","name_en":"Pickup at your hotel or address (Seoul)","name_zh":"首尔市内酒店或指定地址接送","time":"06:00","time_to":"08:00"},{"detail_en":"<p>Meet your private driver at Exit 8.</p>","detail_zh":"<p>在8号出口与专属司机会合。</p>","id":"tstop_pdep_a_hongik","map_url":"https://maps.google.com/?q=Hongik%20Univ.%20Station%20Exit%208","name_en":"Hongik Univ. Station Exit 8","name_zh":"弘大入口站8号出口","time":"06:40"}],"notice_en":"Please be ready in the hotel lobby 10 minutes before your departure time.","notice_zh":"请于出发时间前10分钟在酒店大堂等候。","programs":[{"desc_en":"Pick up your ski or snowboard gear and ski wear. Staff help you find the right size.","desc_zh":"领取滑雪或单板装备及滑雪服，工作人员协助挑选尺码。","id":"tprg_pa_rental","images":[{"data_url":"https://placehold.co/640x420/0f766e/ffffff?text=Rental%20Shop%20(Demo)","demo":true,"name":"Rental Shop (Demo)"},{"data_url":"https://placehold.co/640x420/115e59/ffffff?text=Ski%20Wear%20Corner%20(Demo)","demo":true,"name":"Ski Wear Corner (Demo)"},{"data_url":"https://placehold.co/640x420/134e4a/ffffff?text=Boots%20Fitting%20(Demo)","demo":true,"name":"Boots Fitting (Demo)"}],"name_en":"High1 Ski Rental Shop","name_zh":"High1滑雪租赁店","stay_min":30,"time_from":"09:30","time_to":"10:00"},{"desc_en":"Enjoy the slopes at your own pace. Your guide stays at the lounge for help.","desc_zh":"按自己的节奏畅滑，导游在休息室随时提供帮助。","id":"tprg_pa_free","images":[],"name_en":"Free Skiing at High1 Resort","name_zh":"High1度假村自由滑雪","stay_min":360,"time_from":"10:30","time_to":"16:30"}]},"margin":{"type":"rate","value":18},"max_pax":"","min_pax":1,"name_en":"Private Van + Guide + Ski Gear & Lift (up to 4 guests)","name_zh":"私人专车+导游+滑雪装备和吊椅（最多4人）","order":1,"qty_types":[{"base_price":320000,"id":"tqty_pa_van","name_en":"Private van (1-4 guests)","name_zh":"私人专车（1-4人）"}],"visibility":"Y"},{"dates":{"add":[],"exclude":[],"from":"2026-12-05","to":"2027-03-01","weekdays":[0,1,2,3,4,5,6]},"excluded":[{"en":"English / Chinese / Korean guide","zh":"英语/中文/韩语导游"},{"en":"Ski or snowboard equipment","zh":"滑雪或单板装备"},{"en":"Ski wear (jacket & pants)","zh":"滑雪服（上衣和裤子）"},{"en":"Lift & gondola pass (all day)","zh":"吊椅和缆车通票（全天）"},{"en":"Meals and drinks","zh":"餐饮"},{"en":"Personal expenses","zh":"个人消费"},{"en":"Travel insurance","zh":"旅行保险"}],"id":"topt_pb","included":[{"en":"Private van with driver (up to 6 guests)","zh":"私人专车含司机（最多6人）"},{"en":"Tolls and parking","zh":"过路费和停车费"}],"itin":{"arr_notice_en":"We do not guarantee an arrival time. Arrival depends on traffic and weather.","arr_notice_zh":"不保证抵达时间，视交通和天气情况而定。","arrivals":[{"detail_en":"<p>Enter your drop-off place (hotel name or address) when booking. (Demo)</p>","detail_zh":"<p>预订时请填写下车地点（酒店名或地址）。（演示）</p>","id":"tstop_parr_b","kind":"CUSTOMER","map_url":"","name_en":"Drop-off at your chosen location","name_zh":"送至您指定的地点","time":""}],"departures":[{"detail_en":"<p>We pick you up anywhere in Seoul (Gangnam, Jongno, Jung-gu, Mapo, Yongsan, Songpa). Enter your departure time and your hotel name or address when booking. Your driver will message you the evening before. (Demo)</p>","detail_zh":"<p>首尔市内（江南、钟路、中区、麻浦、龙山、松坡）均可接送。预订时请填写出发时间及酒店名称或地址。司机将于前一晚与您联系。（演示）</p>","id":"tstop_pdep_b","kind":"CUSTOMER","map_url":"","name_en":"Pickup at your hotel or address (Seoul)","name_zh":"首尔市内酒店或指定地址接送","time":"06:00","time_to":"09:00"}],"notice_en":"Please be ready in the hotel lobby 10 minutes before your departure time.","notice_zh":"请于出发时间前10分钟在酒店大堂等候。","programs":[]},"margin":{"type":"rate","value":18},"max_pax":"","min_pax":1,"name_en":"Private Van Round-trip Transfer Only (up to 6 guests)","name_zh":"私人专车往返接送（最多6人）","order":2,"qty_types":[{"base_price":230000,"id":"tqty_pb_van","name_en":"Private van (1-6 guests)","name_zh":"私人专车（1-6人）"}],"visibility":"Y"}],"sale_end_date":"2027-03-15","sale_start_date":"2026-09-01","tour_type":"PRIVATE","updated_at":"2026-10-26T02:38:59.926Z","visibility":"Y"}],"rates":{"tprd_high1_ski_day|topt_a":{"2026-12-24":{"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2026-12-26":{"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2026-12-27":{"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2026-12-28":{"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2026-12-29":{"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2026-12-30":{"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2026-12-31":{"m":{"t":"rate","v":22},"p":{"tqty_a_sb":94000,"tqty_a_ski":90000}},"2027-01-01":{"closed":true}},"tprd_high1_ski_day|topt_b":{"2026-12-24":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-25":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-26":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-27":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-28":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-29":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-30":{"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2026-12-31":{"closed":true,"p":{"tqty_b_sb":86000,"tqty_b_ski":82000}},"2027-01-01":{"closed":true}},"tprd_high1_ski_day|topt_d":{"2027-01-01":{"closed":true}}},"ver":"11"};
+function seedTour() {
+  const get = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? f : v; } catch (e) { return f; } };
+  const cats = get("high1_tour_categories_v1", []), prods = get("high1_tour_products_v1", []), orders = get("high1_tour_orders_v1", []), rates = get("high1_tour_rates_v1", {});
+  put("high1_tour_categories_v1", TOUR_SEED.cats.concat((Array.isArray(cats) ? cats : []).filter((c) => !/^tcat_/.test(c.id))));
+  TOUR_SEED.products.forEach((p) => { const u = D_TOUR_IMG[p.id]; if (u && p.images && Array.isArray(p.images.pc) && p.images.pc[0]) p.images.pc[0] = Object.assign({}, p.images.pc[0], { data_url: u, demo: false, name: "D안 " + p.id }); });
+  put("high1_tour_products_v1", TOUR_SEED.products.concat((Array.isArray(prods) ? prods : []).filter((p) => !/^tprd_/.test(p.id))));
+  put("high1_tour_orders_v1", TOUR_SEED.orders.concat((Array.isArray(orders) ? orders : []).filter((o) => !o.demo)));
+  const r = rates && typeof rates === "object" && !Array.isArray(rates) ? rates : {};
+  Object.keys(r).forEach((k) => { if (/^tprd_/.test(k)) delete r[k]; });
+  put("high1_tour_rates_v1", Object.assign(r, TOUR_SEED.rates));
+  localStorage.setItem("high1_tour_seed_ver", TOUR_SEED.ver || "7");
+  return { cats: TOUR_SEED.cats.length, products: TOUR_SEED.products.length, options: TOUR_SEED.products.reduce((s, p) => s + (p.options || []).length, 0), orders: TOUR_SEED.orders.length };
+}
+function seedTourOnly() {
+  if (!confirm("투어 데모 상품·예약을 처음 상태로 되돌립니다.\n어드민에서 고친 데모 상품·예약 내용은 초기값으로 돌아갑니다. 계속할까요?")) return;
+  clearResults();
+  try { const n = seedTour(); log("투어 카테고리 " + n.cats + " / 상품 " + n.products + "(옵션 " + n.options + ") / 날짜별 요금 / 데모 예약 " + n.orders + "건 주입 — 사용자 상품·실제 예약은 유지");
+    document.getElementById("results").insertAdjacentHTML("beforeend", '<div class="summary">✅ 투어 더미 주입 완료 — 어드민/프런트/모바일 페이지를 <b>새로고침</b>하면 보입니다.</div>');
+  } catch (e) { log("오류: " + (e && e.message || e), "er"); }
+}
+
 function seedAll() {
   clearResults();
   try {
@@ -502,10 +925,19 @@ function seedAll() {
     put("high1_ticket_margin_master_v1", TICKET_MARGIN);
     put("high1_ticket_products_v1", buildTicketProducts());
     put("high1_ticket_upload_history_v1", []);
-    localStorage.setItem("high1_ticket_seed_ver", "12");
+    localStorage.setItem("high1_ticket_seed_ver", "15");
+    // 패키지 상품 (룸온리 + 티켓) — 객실·티켓 상품 주입 뒤
+    const _pkgN = seedPackagesOnly(true);
+    // FAQ 도메인 (어드민/프런트/모바일 앱 faqSeedData와 동일 콘텐츠)
+    const _faq = faqSeedData();
+    put("high1_faq_categories_v1", _faq.cats);
+    put("high1_faq_items_v1", _faq.items);
+    localStorage.setItem("high1_faq_seed_ver", "2");
     // 데모 계정 + 숙소 예약(외국인·예약완료) — 어드민/프런트 공유
     seedDemoAccount();
     put("high1_reservations_v1", DEMO_RESV);
+    // 투어 도메인 (어드민 자동 시드 v7과 동일)
+    const _tour = seedTour();
 
     log("숙소시설 카테고리 " + catsPlace.length + " / 객실시설 카테고리 " + catsRoom.length + " 주입");
     log("숙소시설 " + facPlace.length + " / 객실시설 " + facRoom.length + " 주입 (카테고리 매핑)");
@@ -513,11 +945,15 @@ function seedAll() {
     log("숙소 " + PLACES.length + " (대표이미지 1장·시설10·대표5·추가요금안내) 주입");
     log("객실 " + ROOMS.length + " (객실유형·침대·크기·대표이미지·시설10·대표5) 주입");
     log("상품 " + PRODUCTS.length + " (설명·안내·정책·컷오프2) 주입");
+    log("패키지 상품 " + _pkgN + " (룸온리 + 티켓 결합 · 컷오프 3 · 무료취소 3) 주입");
+    log("패키지 예약 더미 " + seedPackageReservationsOnly(true) + "건 (시나리오 9건 · 데모 계정) 주입");
     log("재고·요금: 오늘~+120일 자동 생성 (재고 30·판매 ON) — room.inventory + product.inventory");
     log("마진 마스터: 전역 금액 30,000원 주입");
     log("메인 히어로 2 + 추천 섹션 2(숙소·티켓) 주입");
-    log("티켓 카테고리 " + TICKET_CATEGORIES.length + " / 쿠폰스펙 " + TICKET_SPECS.length + "행 / 상품 5(곤돌라=성인전용) 주입");
-    log("티켓 마진: 카테고리 마스터 4 + 오버라이드 1 (DBQ) 주입 (seed ver 12)");
+    log("티켓 카테고리 " + TICKET_CATEGORIES.length + " / 쿠폰스펙 " + TICKET_SPECS.length + "행 / 상품 " + buildTicketProducts().length + "(레벨 다중선택 spec_levels) 주입");
+    log("티켓 마진: 카테고리 마스터 5 (seed ver 14·레벨 다중선택·리프트 비수기 2상품)");
+    log("FAQ 카테고리 " + _faq.cats.length + " (1뎁스 8·2뎁스 7) / Q&A " + _faq.items.length + "건(고정 " + _faq.items.filter(x=>x.pinned).length + "·더미이미지) 주입 — 어드민/프런트/모바일 공유");
+    log("투어 카테고리 " + _tour.cats + " / 상품 " + _tour.products + "(옵션 " + _tour.options + ") / 날짜별 요금 / 데모 예약 " + _tour.orders + "건 주입 (seed ver 7)");
     log("데모 계정 " + DEMO_EMAIL + " (비번 demo) + 숙소 예약 " + DEMO_RESV.length + "건(외국인·예약완료) 주입 — 어드민/프런트 공유");
     const t = ymd(todayDate());
     document.getElementById("results").insertAdjacentHTML("beforeend",
@@ -533,6 +969,7 @@ function resetAll() {
   clearResults();
   KEYS.forEach(k => localStorage.removeItem(k));
   log("전체 초기화 완료 — " + KEYS.length + "개 키 삭제");
+  log("FAQ는 어드민/프런트/모바일 페이지를 새로고침하면 최신 더미로 자동 재생성됩니다.", "ok");
 }
 
 function backup() {
@@ -560,40 +997,35 @@ function restore(file) {
 }
 
 /* ═══ 티켓 데모 주문 8건 (다양한 케이스) — 마이페이지·어드민 S15 시연 ═══ */
-// 상품 팔레트
-const DEMO_PROD = {
-  SVA: { pid: "p_PR-T0003", name: "Ski Lift Day Pass" },
-  SVZ: { pid: "p_PR-T0002", name: "Ski Lift 7hr Pass" },
-  RSF: { pid: "p_PR-T0004", name: "Ski Rental (Day)" },
-  RSC: { pid: "p_PR-T0005", name: "Ski Rental (7hr)" },
+// 상품+레벨 팔레트 — key "코드|레벨" → 상품(레벨 다중선택 모델)·라벨·가격
+const DEMO_ENTRY = {
+  "DET|1": { pid:"p_PR-T0001", pname:"Ski Lift Pass (Peak Season)", lvn:"", cn:"4 hour lift pass (peak season)", dep:41902, sell:46092 },
+  "DET|3": { pid:"p_PR-T0001", pname:"Ski Lift Pass (Peak Season)", lvn:"", cn:"All day lift pass (peak season)", dep:63714, sell:70085 },
+  "DEU|1": { pid:"p_PR-T0004", pname:"Ski Equipment Rental (4-Hour)", lvn:"", cn:"4-hour equipment rental (Adult)", dep:14391, sell:17391 },
+  "DEU|2": { pid:"p_PR-T0004", pname:"Ski Equipment Rental (4-Hour)", lvn:"", cn:"4-hour equipment rental (Child)", dep:11193, sell:14193 },
+  "DF4|1": { pid:"p_PR-T0007", pname:"Waterworld (Winter Peak)", lvn:"", cn:"Waterworld (Adult / winter peak)", dep:26568, sell:30568 },
+  "DF4|2": { pid:"p_PR-T0007", pname:"Waterworld (Winter Peak)", lvn:"", cn:"Waterworld (Child / winter peak)", dep:22632, sell:26632 },
+  "DER|1": { pid:"p_PR-T0011", pname:"High1 Cable Car", lvn:"", cn:"High1 Cable car (Adult)", dep:9922, sell:11922 },
+  "DER|2": { pid:"p_PR-T0011", pname:"High1 Cable Car", lvn:"", cn:"High1 Cable car (Child)", dep:7938, sell:9938 },
 };
-// 쿠폰ID|레벨 → 가격·라벨
-const DEMO_PRICE = {
-  "SVA|1": { dep: 65000, sell: 71500, lvn: "대인", cn: "스키 리프트 종일권(대인)" },
-  "SVA|2": { dep: 48000, sell: 52800, lvn: "소인", cn: "스키 리프트 종일권(소인)" },
-  "SVZ|1": { dep: 55000, sell: 60500, lvn: "대인", cn: "스키 리프트 7시간권(대인)" },
-  "RSF|1": { dep: 38000, sell: 41000, lvn: "대인", cn: "스키 장비렌탈 종일권(대인)" },
-  "RSC|1": { dep: 30000, sell: 33000, lvn: "대인", cn: "스키 장비렌탈 7시간권(대인)" },
-  "RSC|2": { dep: 22000, sell: 24000, lvn: "소인", cn: "스키 장비렌탈 7시간권(소인)" },
-};
-// 8개 케이스 정의 — cps: [쿠폰ID, 레벨, 상태(SOLD/USED/CANCELLED), 만료여부?]
+// 8개 케이스 정의 — cps: [키("코드|레벨"), 상태(SOLD/USED/CANCELLED), 만료여부?]
 const DEMO_CASES = [
   { label: "결제완료·전부 미사용(다상품)", buyer: { name: "Gildong Hong", phone: "010-1234-5678", nationality: "KR" }, daysAgo: 1,
-    cps: [["SVA",1,"SOLD"],["SVA",1,"SOLD"],["SVA",2,"SOLD"],["RSF",1,"SOLD"]] },
+    cps: [["DET|1","SOLD"],["DET|3","SOLD"],["DEU|1","SOLD"],["DEU|2","SOLD"]] },
   { label: "결제완료·일부 사용", buyer: { name: "Mei Wang", phone: "13800138000", nationality: "CN" }, daysAgo: 3,
-    cps: [["SVZ",1,"USED"],["SVZ",1,"SOLD"]] },
+    cps: [["DET|1","USED"],["DET|1","SOLD"]] },
   { label: "전부 사용완료(취소·환불 불가)", buyer: { name: "Taro Yamada", phone: "9012345678", nationality: "JP" }, daysAgo: 5,
-    cps: [["RSC",1,"USED"],["RSC",2,"USED"]] },
+    cps: [["DEU|1","USED"],["DEU|2","USED"]] },
   { label: "부분취소(1매 취소)", buyer: { name: "John Smith", phone: "2025550123", nationality: "US" }, daysAgo: 4,
-    cps: [["SVA",1,"CANCELLED"],["SVA",1,"SOLD"]] },
+    cps: [["DET|1","CANCELLED"],["DET|1","SOLD"]] },
   { label: "부분취소+일부사용(3상태 혼합)", buyer: { name: "Chen Wei", phone: "912345678", nationality: "TW" }, daysAgo: 6,
-    cps: [["SVA",1,"USED"],["SVA",1,"CANCELLED"],["SVA",1,"SOLD"]] },
+    cps: [["DF4|1","USED"],["DF4|1","CANCELLED"],["DF4|2","SOLD"]] },
   { label: "취소완료(전체 취소)", buyer: { name: "Lee Ka Ying", phone: "51234567", nationality: "HK" }, daysAgo: 7,
-    cps: [["RSF",1,"CANCELLED"],["RSF",1,"CANCELLED"]] },
+    cps: [["DEU|1","CANCELLED"],["DEU|2","CANCELLED"]] },
   { label: "사용기간 만료·미사용(취소 불가)", buyer: { name: "Somchai P", phone: "812345678", nationality: "TH" }, daysAgo: 40,
-    cps: [["SVA",1,"SOLD",true],["SVA",2,"SOLD",true]] },
-  { label: "단일 상품 대량(대인 5)", buyer: { name: "Tan Wei Ming", phone: "81234567", nationality: "SG" }, daysAgo: 2,
-    cps: [["SVZ",1,"SOLD"],["SVZ",1,"SOLD"],["SVZ",1,"SOLD"],["SVZ",1,"SOLD"],["SVZ",1,"SOLD"]] },
+    cps: [["DET|1","SOLD",true],["DET|3","SOLD",true]] },
+  { label: "단일 상품 대량(성인 5)", buyer: { name: "Tan Wei Ming", phone: "81234567", nationality: "SG" }, daysAgo: 2,
+    cps: [["DER|1","SOLD"],["DER|1","SOLD"],["DER|1","SOLD"],["DER|1","SOLD"],["DER|2","SOLD"]] },
 ];
 
 function buildDemoTicketOrders() {
@@ -621,11 +1053,11 @@ function buildDemoTicketOrders() {
     const createdIso = isoDaysAgo(cs.daysAgo);
     const actIso = isoDaysAgo(Math.max(0, cs.daysAgo - 1)); // 사용/취소 시각 (생성 이후)
     const orderNo = "ORD-" + ymdDaysAgo(cs.daysAgo).replace(/-/g, "") + "-D" + String(idx + 1).padStart(2, "0") + String(Math.floor(Math.random() * 100)).padStart(2, "0");
-    const coupons = cs.cps.map(([cid, lv, st, exp]) => {
-      const pr = DEMO_PRICE[cid + "|" + lv]; const pd = DEMO_PROD[cid];
+    const coupons = cs.cps.map(([key, st, exp]) => {
+      const e = DEMO_ENTRY[key]; const cid = key.split("|")[0]; const lv = parseInt(key.split("|")[1], 10);
       const c = { id: "id_" + genNo(cid, lv), coupon_no: genNo(cid, lv), order_no: orderNo,
-        product_id: pd.pid, product_name: pd.name, coupon_id: cid, level: lv, level_name: pr.lvn, coupon_name: pr.cn,
-        deposit: pr.dep, sell: pr.sell, status: st,
+        product_id: e.pid, product_name: e.pname, coupon_id: cid, level: lv, level_name: e.lvn, coupon_name: e.cn,
+        deposit: e.dep, sell: e.sell, status: st,
         use_start_date: exp ? EXP_S : FUT_S, use_end_date: exp ? EXP_E : FUT_E, created_at: createdIso, used_at: "" };
       if (st === "USED") c.used_at = actIso;
       if (st === "CANCELLED") c.cancelled_at = actIso;
@@ -659,6 +1091,49 @@ function buildDemoTicketOrders() {
 }
 document.getElementById("btnDemoOrder").addEventListener("click", buildDemoTicketOrders);
 document.getElementById("btnSeed").addEventListener("click", seedAll);
+/* 환불불가 상품 1개 추가 (PO 11-30) — 같은 객실(스탠다드 트윈)의 기존 상품에서 날짜별 조건·마진을 복사 · 어드민·프런트 같은 저장소라 둘 다 보임 */
+function seedNonRefundOnly() {
+  const prods = JSON.parse(localStorage.getItem("high1_products_v1") || "[]");
+  if (prods.some((p) => p.id === "prod-h1-4")) { log("환불불가 상품(prod-h1-4)은 이미 있습니다 — 건너뜀"); return; }
+  const base = prods.find((p) => p.id === "prod-h1-1");
+  if (!base) { log("기준 상품(prod-h1-1)이 없습니다 — [전체 더미 주입]을 먼저 실행하세요"); return; }
+  const def = PRODUCTS.find((p) => p.id === "prod-h1-4");
+  const np = Object.assign(JSON.parse(JSON.stringify(base)), JSON.parse(JSON.stringify(def)), { inventory: JSON.parse(JSON.stringify(base.inventory || [])),
+    sale_start_date: base.sale_start_date, sale_end_date: base.sale_end_date, stay_start_date: base.stay_start_date, stay_end_date: base.stay_end_date, images: base.images });
+  prods.splice(prods.indexOf(base) + 1, 0, np);
+  localStorage.setItem("high1_products_v1", JSON.stringify(prods));
+  log("환불불가 상품 추가: " + np.name_en + " (" + np.product_code + ") — 어드민 숙소관리 › 상품목록 · 프런트 하이원 팰리스 스탠다드 트윈");
+}
+document.getElementById("btnNrSeed").addEventListener("click", seedNonRefundOnly);
+document.getElementById("btnTourSeed").addEventListener("click", seedTourOnly);
+/** 화면관리만 다시 넣기 (PO 11-27) — 히어로 · 추천 섹션 교체 + 시드 항목 사진만 D안으로 */
+function seedScreenOnly() {
+  if (!confirm("히어로 · 추천 섹션을 시드 값으로 바꾸고, 시드 객실 · 티켓 · 투어 · 패키지 사진만 D안 사진으로 바꿉니다.\n숙소 · 상품 · 가격 · 예약 데이터는 그대로입니다. 진행할까요?")) return;
+  clearResults();
+  const get = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? f : v; } catch (e) { return f; } };
+  put("high1_main_hero_v1", MAIN_HERO);
+  put("high1_main_hero_cfg_v1", MAIN_HERO_CFG);
+  put("high1_main_section_v1", MAIN_SECTION);
+  let n = 0;
+  const seedRoom = new Map(ROOMS.map((r) => [r.id, r]));
+  const rooms = get("high1_rooms_v1", []);
+  rooms.forEach((r) => { const sr = seedRoom.get(r.id); if (sr) { r.image_meta = sr.image_meta; n++; } });
+  put("high1_rooms_v1", rooms);
+  const seedTk = new Map(buildTicketProducts().map((p) => [p.id, p]));
+  const tks = get("high1_ticket_products_v1", []);
+  tks.forEach((p) => { const sp = seedTk.get(p.id); if (sp && sp.thumb_meta) { p.thumb_meta = sp.thumb_meta; n++; } });
+  put("high1_ticket_products_v1", tks);
+  const tours = get("high1_tour_products_v1", []);
+  tours.forEach((p) => { const u = D_TOUR_IMG[p.id]; if (u && p.images && Array.isArray(p.images.pc) && p.images.pc[0]) { p.images.pc[0] = Object.assign({}, p.images.pc[0], { data_url: u, demo: false }); n++; } });
+  put("high1_tour_products_v1", tours);
+  const prods = get("high1_products_v1", []);
+  prods.forEach((p) => { if (p.id === "pkg-h1-1") { p.pkg_thumb = [{ name: "pkg-thumb (D안).png", data_url: "assets/d/stay-4.png" }]; n++; } });
+  put("high1_products_v1", prods);
+  log(`화면관리 다시 넣기 완료 — 히어로 ${MAIN_HERO.length} · 추천 섹션 ${MAIN_SECTION.length}(노출 ${MAIN_SECTION.filter((x) => x.visible !== false).length}) · 사진 바꾼 항목 ${n}개`, "ok");
+}
+document.getElementById("btnScreenSeed").addEventListener("click", seedScreenOnly);
+document.getElementById("btnPkgSeed").addEventListener("click", () => { clearResults(); seedPackagesOnly(false); });
+document.getElementById("btnPkgResvSeed").addEventListener("click", () => { clearResults(); seedPackageReservationsOnly(false); });
 document.getElementById("btnReset").addEventListener("click", resetAll);
 document.getElementById("btnBackup").addEventListener("click", backup);
 document.getElementById("btnRestore").addEventListener("click", () => document.getElementById("fileRestore").click());

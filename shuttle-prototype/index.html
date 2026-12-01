@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>High1 Resort Shuttle Bus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root{
     --palace:#E0A400; --sabuk:#D6006E; --high1:#7A2A8F;
@@ -66,18 +67,64 @@
   .map-ph{min-height:300px;background:repeating-linear-gradient(45deg,#eef0f4,#eef0f4 10px,#e8eaef 10px,#e8eaef 20px);
     display:flex;align-items:center;justify-content:center;color:#9aa1ad;font-size:13px;text-align:center;padding:16px}
   .cond{font-size:12px;color:var(--sabuk);margin:0 2px 8px}
+  .plan-hint{margin:-6px 2px 10px;font-size:13px;color:var(--sub)} /* 출발·도착 선택 안내(시간표 있을 때만) */
+  /* 시간표 — 출발 정류장 카드·팝업 (2026-10-26) */
+  .tt{border:1px solid var(--line);border-radius:10px;background:#fafbfd;padding:10px 12px 9px;margin:0 0 12px}
+  .tt-h{font-size:14px;font-weight:700;color:#1f2a44;margin-bottom:6px}
+  .tt table{width:100%;border-collapse:collapse;font-size:14px}
+  .tt th{font-size:11.5px;font-weight:600;color:var(--sub);text-align:left;padding:2px 6px 5px}
+  .tt td{padding:7px 6px;border-top:1px solid var(--line);vertical-align:middle}
+  .tt-name{font-weight:600;color:#333}
+  .tt-rt{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;color:#fff;font-size:11px;font-weight:700;margin-right:7px}
+  .tt-t{font-size:17px;font-weight:800;color:#1f2a44;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tt-t2{font-size:15px;font-weight:600;color:#555;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tt-end{font-size:13px;color:var(--sub)}
+  .tt-foot{font-size:11.5px;color:var(--sub);margin-top:6px;line-height:1.5}
+  /* 전체 시간표 팝업 (2026-11-05 PO — 사업부 문의: 출발지 기준 전체 시간)
+     - 출발·도착을 고른 경우만 · 그 도착지에 가는 차만 · 노선별 → 시간대 줄 · 지난 시간 흐림 · 다가올 출발 1개 강조
+     - PC: 사이트가 셔틀 화면을 내용 높이만큼 늘린 칸(iframe)으로 넣으므로, 화면 가운데 고정이 아니라 버튼을 누른 자리 근처에 띄운다
+     - 모바일(760px 이하): 화면 전체 창 · 닫으면 정류장 팝업으로 돌아간다 */
+  .tt-all{margin-top:8px;border:1px solid var(--accent);background:#fff;color:var(--accent);font-size:13px;font-weight:700;
+    padding:6px 12px;border-radius:16px;cursor:pointer}
+  .tt-all:focus-visible,.full-x:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .full{position:absolute;left:0;top:0;width:100%;z-index:60}
+  .full[hidden]{display:none}
+  .full-bg{position:absolute;inset:0;background:rgba(15,22,38,.55)}
+  .full-box{position:absolute;left:50%;transform:translateX(-50%);width:calc(100% - 32px);max-width:600px;max-height:620px;
+    background:var(--card);border-radius:14px;box-shadow:0 10px 32px rgba(0,0,0,.3);display:flex;flex-direction:column}
+  .full-hd{padding:16px 52px 10px 18px;border-bottom:1px solid var(--line);word-break:keep-all}
+  .full-ttl{font-size:17px;font-weight:700;color:#1f2a44;line-height:1.35}
+  .full-sub{font-size:12px;color:var(--sub);margin-top:4px;line-height:1.5}
+  .full-x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:transparent;font-size:24px;line-height:1;color:#555;cursor:pointer;border-radius:50%}
+  .full-body{overflow-y:auto;padding:4px 18px 16px}
+  .fr{margin-top:14px}
+  .fr-h{display:flex;align-items:center;font-size:14.5px;font-weight:700;color:#333;margin-bottom:6px}
+  .fr-end{margin-left:8px;font-size:12px;font-weight:600;color:var(--sub)}
+  .fr table{width:100%;border-collapse:collapse}
+  .fr td{border-top:1px solid var(--line);padding:6px 4px;vertical-align:top}
+  .fr-hr{width:34px;font-size:12.5px;font-weight:700;color:var(--sub);font-variant-numeric:tabular-nums;padding-top:9px!important}
+  .fr-ts{display:flex;flex-wrap:wrap;gap:4px 6px}
+  .fr-t{font-size:15px;font-weight:600;color:#1f2a44;font-variant-numeric:tabular-nums;padding:2px 6px;border-radius:6px}
+  .fr-t.past{color:#b4bac5;font-weight:500}
+  .fr-t.nx{background:var(--accent);color:#fff;font-weight:800}
+  body.full-on{overflow:hidden}
+  @media(max-width:760px){
+    .full{position:fixed;inset:0;height:auto!important}
+    .full-box{position:absolute;inset:0;left:0;transform:none;width:100%;max-width:none;max-height:none;border-radius:0}
+  }
 
   .note{font-size:12px;color:var(--sub);background:#fff;border:1px solid var(--line);border-left:3px solid var(--accent);
     border-radius:0 8px 8px 0;padding:10px 13px;margin-top:16px}
   footer{margin-top:24px;font-size:11.5px;color:#9aa1ad;text-align:center}
 
   /* 모바일 정류장 팝업 — 가운데 팝업 · X/바깥 탭 닫기 · 이전/다음 정류장 (2026-10-26) */
+  .vb-wrap{display:none}
   .viewboard{display:none;margin-top:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);
     font-size:13px;font-weight:700;padding:7px 14px;border-radius:18px;cursor:pointer}
-  .sheet{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+  .sheet{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:8px}
   .sheet[hidden]{display:none}
   .sheet-bg{position:absolute;inset:0;background:rgba(15,22,38,.55)}
-  .sheet-box{position:relative;background:var(--card);border-radius:14px;width:100%;max-width:440px;max-height:calc(100vh - 32px);
+  .sheet-box{position:relative;background:var(--card);border-radius:14px;width:100%;max-width:560px;max-height:calc(100vh - 16px);
     overflow-y:auto;padding:16px 14px 12px;box-shadow:0 10px 32px rgba(0,0,0,.3)}
   .sheet-x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:transparent;font-size:24px;line-height:1;color:#555;cursor:pointer;border-radius:50%}
   .sheet-x:focus-visible,.sheet-nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -99,19 +146,103 @@
   @media(max-width:760px){
     .board{grid-template-columns:1fr}          /* 모바일: 노선도만 → 정류장 탭 시 팝업 */
     .imgcard{display:none}
-    .viewboard{display:inline-block}
+    .vb-wrap{display:block;margin:14px 0 2px}
+    .vb-wrap .viewboard{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:0;height:54px;
+      font-size:16px;border-radius:12px;background:var(--accent);color:#fff;border:0;box-shadow:0 4px 12px rgba(0,0,0,.12)}
     .tapguide{display:block}
     .mapcard .chev{display:inline}
     .planner .arrow{display:none}.planner .fld{min-width:100%}
     header h1{font-size:25px}
   }
+/* ═══ 새 디자인 (PO 11-30 · 프런트 D안 공통) — 모양만 바꿈 · 데이터·노선 찾기·시간표 계산 그대로 ═══
+   강조색 파랑 → 보라 · 노선 색(노랑·분홍·보라)은 실제 노선 색이라 유지 · 이모지 → 선 아이콘 · 팝업 = 공지 팝업 틀(휴대폰 아래 시트) */
+:root{--accent:#743ba3;--ink:#161b25;--sub:#4b5263;--line:#e6e7eb;--bg:#f6f6f8}
+body{font-family:'Noto Sans','Noto Sans KR','Noto Sans SC','Noto Sans TC',sans-serif;color:var(--ink)}
+.si{width:1.05em;height:1.05em;vertical-align:-.15em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{background:linear-gradient(160deg,#0f0f14 0%,#241433 45%,#5e2f85 100%);padding:40px 0 44px;text-align:center}
+header .wrap{justify-content:center}
+header h1{font-size:30px;line-height:38px;justify-content:center}
+header h1 .ico{display:none}
+header .wrap{padding-bottom:0}
+button,select,input{font-family:inherit}
+header p{color:rgba(255,255,255,.78);font-size:15px;margin-top:8px}
+h2{font-size:20px;line-height:28px;font-weight:700;margin:32px 0 12px}
+h2 .bar{display:none}
+.plan-hint{margin:-4px 2px 12px;font-size:14px;color:var(--sub)}
+.planner,.mapcard,.imgcard{border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 3px rgba(22,27,37,.06)}
+.planner{padding:20px}
+.planner label{font-size:13px;color:var(--ink);font-weight:600;margin-bottom:6px}
+.planner select{height:48px;padding:0 44px 0 16px;border:1px solid #d6d8de;border-radius:12px;font:inherit;font-size:15px;color:var(--ink);appearance:none;-webkit-appearance:none;cursor:pointer;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 16 16'%3E%3Cpath d='M4.33 6.33L8 10l3.67-3.67' stroke='%237b808b' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center/20px}
+.planner select:focus{outline:none;border:2px solid #8b4bc1;padding:0 43px 0 15px}
+.planner .arrow{padding:0 2px 12px}
+.result .res-h{font-size:13px;color:var(--sub)}
+.rt-chip{border-radius:999px;padding:6px 14px}
+.result .msg{border-radius:12px}
+.mapcard{padding:18px 22px}
+.imgcard{padding:18px}
+.imgcard .ttl,.sheet .ttl{font-size:18px;line-height:26px;font-weight:700;color:var(--ink)}
+.imgwrap{border-radius:12px}
+.map-ph{border-radius:12px;gap:6px}
+.tt{border-radius:12px;background:#faf8fd;border-color:#eadff5;padding:12px 14px}
+.tt-h{display:flex;align-items:center;gap:6px;color:var(--ink)}
+.tt-all{border-color:var(--accent);color:var(--accent);border-radius:999px;padding:7px 14px}
+.note{border-left-color:var(--accent);border-radius:0 12px 12px 0}
+.viewboard{border-color:var(--accent);color:var(--accent);border-radius:999px}
+/* 정류장 팝업 · 전체 시간표 팝업 — 원형 × */
+.sheet-x,.full-x{width:36px;height:36px;top:12px;right:12px;border:1px solid var(--line);background:#fff;font-size:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M2 2l10 10M12 2L2 12' stroke='%23161b25' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center}
+.sheet-box,.full-box{border-radius:16px}
+.sheet-nav button{border-radius:10px;height:44px}
+.fr-t.nx{background:var(--accent)}
+@media(max-width:760px){
+  header{padding:28px 0 30px}
+  header h1{font-size:24px;line-height:32px}
+  h2{font-size:18px;line-height:26px}
+  .vb-wrap .viewboard{background:var(--accent);border-radius:12px;height:52px}
+  /* 정류장 팝업 = 전체 화면 (PO 11-30) — 위 닫기 · 아래 이전/다음 고정 */
+  .sheet{align-items:stretch;padding:0}
+  .sheet-box{max-width:none;width:100%;height:100%;max-height:none;border-radius:0;padding:18px 16px 0;display:flex;flex-direction:column}
+  .sheet-box > #sheet-body{flex:1;min-height:0;overflow-y:auto}
+  .sheet-nav{position:sticky;bottom:0;background:#fff;margin:0 -16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  .full-box{border-radius:0}
+}
+
+/* 전체 시간표 (PO 11-30): 닫기 = 왼쪽 위 ‹ · 노선마다 흰 카드 + 노선 색 머리 띠(번호·이름·다가올 출발) · 스크롤하면 머리가 위에 붙음 */
+.full-hd{display:flex;align-items:flex-start;gap:6px;padding:12px 18px 12px 8px}
+.full-hd-t{flex:1;min-width:0;padding-top:6px}
+.full-back{width:40px;height:40px;border:0;background:none;display:flex;align-items:center;justify-content:center;color:var(--ink);cursor:pointer;border-radius:50%;flex:none}
+.full-back:hover{background:#f4f4f5}
+.full-back:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.full-body{padding:12px 14px 18px;background:#f6f6f8}
+.fr{margin-top:0;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:clip}
+.fr + .fr{margin-top:14px}
+.fr-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;margin:0;padding:10px 14px;color:#fff;font-size:15px;font-weight:700}
+.fr-num{width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.95);color:var(--rc);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex:none}
+.fr-nm{flex:1;min-width:0}
+.fr-nx{font-size:12.5px;font-weight:600;color:rgba(255,255,255,.92);white-space:nowrap}
+.fr-nx b{font-size:14px;font-weight:800;color:#fff;margin-left:2px}
+.fr table{margin:0}
+.fr tr:first-child td{border-top:0}
+.fr td{padding:7px 14px 7px 0}
+.fr-hr{width:44px;padding-left:14px!important}
+.fr-t.nx{background:var(--rc);color:#fff}
+
+/* 정류장 팝업 아래 이전·다음 (PO 11-30) — 다음 = 보라 채움 · 이전 = 보라 테두리 · 넘어갈 정류장 이름 작게 */
+.sheet-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;height:auto;min-height:52px;padding:6px 8px;border-radius:12px;font-size:14px;font-weight:700;line-height:1.25}
+.sheet-nav button small{font-size:11.5px;font-weight:500;opacity:.85;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sheet-prev{background:#fff;border:1.5px solid var(--accent);color:var(--accent)}
+#sheet-next{background:var(--accent);border:1.5px solid var(--accent);color:#fff}
+#sheet-prev:disabled,#sheet-next:disabled{background:#f4f4f5;border-color:#e6e7eb;color:#a0a5af;opacity:1}
+.sheet-nav .cnt{font-weight:600}
+
 </style>
 </head>
 <body>
 <header>
   <div class="wrap">
     <div>
-      <h1><span class="ico">🚌</span><span id="t-title"></span></h1>
+      <h1><span id="t-title"></span></h1>
       <p id="t-sub"></p>
     </div>
     <div class="lang" id="lang">
@@ -124,6 +255,7 @@
 
 <div class="wrap">
   <h2><span class="bar"></span><span id="t-plan"></span></h2>
+  <p class="plan-hint" id="t-planhint"></p>
   <div class="planner">
     <div class="row">
       <div class="fld"><label id="t-from"></label><select id="from"></select></div>
@@ -132,6 +264,7 @@
     </div>
     <div class="result" id="result"></div>
   </div>
+  <div class="vb-wrap" id="vbwrap"></div>
 
   <h2><span class="bar"></span><span id="t-routes"></span></h2>
   <p class="tapguide" id="t-tapguide"></p>
@@ -159,7 +292,25 @@
   </div>
 </div>
 
+<!-- 전체 시간표 팝업 (2026-11-05) -->
+<div class="full" id="full" hidden>
+  <div class="full-bg" id="full-bg"></div>
+  <div class="full-box" role="dialog" aria-modal="true" aria-labelledby="full-ttl">
+    <div class="full-hd"><button type="button" class="full-back" id="full-x"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><div class="full-hd-t"><div class="full-ttl" id="full-ttl"></div><div class="full-sub" id="full-sub"></div></div></div>
+    <div class="full-body" id="full-body"></div>
+  </div>
+</div>
+
 <script>
+/* 사이트 안에 끼워 열렸을 때 팝업을 열고 닫으면 사이트에 알림 → 사이트가 이 화면을 휴대폰 화면 전체로 펼쳐 줌(사이트 「가이드」 버튼도 덮임).
+   어떤 주소·열기 방식에서도 동작하도록 메시지로만 주고받음 (PO 11-30 「전체 화면 팝업」) */
+function popFrame(on){ try{ if(window.parent!==window) window.parent.postMessage({h1Pop:on?1:0},'*'); }catch(e){} }
+/* 선 아이콘 (이모지 대체 · 11-30) */
+var IC={
+  pin:'<svg class="si" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.5s5.5-5 5.5-9.2A5.5 5.5 0 0 0 4.5 8.3c0 4.2 5.5 9.2 5.5 9.2z"/><circle cx="10" cy="8.3" r="2"/></svg>',
+  map:'<svg class="si" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.2L2.5 6v10l5-1.8 5 1.8 5-1.8v-10l-5 1.8-5-1.8z"/><path d="M7.5 4.2v10M12.5 6v10"/></svg>',
+  clock:'<svg class="si" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.1"/><path d="M10 6.3V10l2.5 1.7"/></svg>'
+};
 /* ===== 데이터 ===== */
 var STOPS={
   ms:{ko:"마운틴 스키하우스",en:"Mountain Ski House",zh:"山地滑雪之家",zht:"山地滑雪之家"},
@@ -197,42 +348,52 @@ var ROUTES=[
   {id:"high1",color:"#7A2A8F",num:"3",name:{ko:"하이원 순환",en:"high1 Circular",zh:"high1循环",zht:"high1循環"},
    stops:["ms","mf","hp","cg","ww","hill","val"],times:[]}
 ];
+/* 시간표 — 어드민 엑셀 업로드 데이터 자리(2026-10-26 · 하이원 PDF 26년10월 전사). 없으면 TIMETABLE=null → 시간 영역 미노출.
+   시트 = 노선·방향(하이원 순환은 한 바퀴) · trips 행 = 운행 1회 · "" = 그 회차는 미정차 · m650(M650 박물관)은 지도에 아직 없는 정류장 */
+var TIMETABLE={valid_from:"",valid_to:"",sheets:[{"route":"palace","stops":["ms","mf","hp","cg","ww","hill","val","gh","cc","pal"],"trips":[["06:00","06:02","06:06","06:08","","06:12","06:16","06:20","06:22","06:29"],["07:40","07:42","07:46","07:48","07:53","07:59","08:03","08:07","08:09","08:16"],["09:20","09:22","09:26","09:28","09:33","09:39","09:43","09:47","09:49","09:56"],["10:40","10:42","10:46","10:48","10:53","10:59","11:03","11:07","11:09","11:16"],["10:50","10:52","10:56","10:58","11:03","11:09","11:13","11:17","11:19","11:26"],["12:30","12:32","12:36","12:38","12:43","12:49","12:53","12:57","12:59","13:06"],["13:00","13:02","13:06","13:08","13:13","13:19","13:23","13:27","13:29","13:36"],["14:20","14:22","14:26","14:28","14:33","14:39","14:43","14:47","14:49","14:56"],["14:40","14:42","14:46","14:48","14:53","14:59","15:03","15:07","15:09","15:16"],["15:50","15:52","15:56","15:58","16:03","16:09","16:13","16:17","16:19","16:26"],["16:20","16:22","16:26","16:28","16:33","16:39","16:43","16:47","16:49","16:56"],["17:50","17:52","17:56","17:58","18:03","18:09","18:13","18:17","18:19","18:26"],["18:40","18:42","18:46","18:48","18:53","18:59","19:03","19:07","19:09","19:16"],["19:30","19:32","19:36","19:38","19:43","19:49","19:53","19:57","19:59","20:06"],["21:20","21:22","21:26","21:28","","21:32","21:36","21:40","21:42","21:49"],["22:40","22:42","22:46","22:48","","22:52","22:56","23:00","23:02","23:09"],["23:50","23:52","23:56","23:58","","00:02","00:06","00:10","00:12","00:19"]]},{"route":"palace","stops":["pal","cc","gh","val","hill","ww","cg","hp","mf","ms"],"trips":[["06:30","06:37","06:39","06:43","06:47","","06:51","06:53","06:57","06:59"],["08:17","08:24","08:26","08:30","08:34","08:40","08:45","08:47","08:51","08:53"],["09:57","10:04","10:06","10:10","10:14","10:20","10:25","10:27","10:31","10:33"],["11:17","11:24","11:26","11:30","11:34","11:40","11:45","11:47","11:51","11:53"],["11:27","11:34","11:36","11:40","11:44","11:50","11:55","11:57","12:01","12:03"],["13:07","13:14","13:16","13:20","13:24","13:30","13:35","13:37","13:41","13:43"],["13:37","13:44","13:46","13:50","13:54","14:00","14:05","14:07","14:11","14:13"],["14:57","15:04","15:06","15:10","15:14","15:20","15:25","15:27","15:31","15:33"],["15:17","15:24","15:26","15:30","15:34","15:40","15:45","15:47","15:51","15:53"],["16:27","16:34","16:36","16:40","16:44","16:50","16:55","16:57","17:01","17:03"],["16:57","17:04","17:06","17:10","17:14","17:20","17:25","17:27","17:31","17:33"],["18:27","18:34","18:36","18:40","18:44","18:50","18:55","18:57","19:01","19:03"],["19:17","19:24","19:26","19:30","19:34","19:40","19:45","19:47","19:51","19:53"],["20:07","20:14","20:16","20:20","20:24","20:30","20:35","20:37","20:41","20:43"],["21:50","21:57","21:59","22:03","22:07","","22:11","22:13","22:17","22:19"],["23:10","23:17","23:19","23:23","23:27","","23:31","23:33","23:37","23:39"],["00:20","00:27","00:29","00:33","00:37","","00:41","00:43","00:47","00:49"]]},{"route":"sabuk","stops":["ms","mf","hp","cg","ww","m650","sb"],"trips":[["","","","06:00","","","06:05"],["","","","06:30","","","06:35"],["","","","07:00","","","07:05"],["08:30","08:32","08:36","08:38","08:43","","08:50"],["09:30","09:32","09:36","09:38","09:43","09:47","09:52"],["10:30","10:32","10:36","10:38","10:43","10:47","10:52"],["11:30","11:32","11:36","11:38","11:43","11:47","11:52"],["12:50","12:52","12:56","12:58","13:03","13:07","13:12"],["13:10","13:12","13:16","13:18","13:23","13:27","13:32"],["13:50","13:52","13:56","13:58","14:03","14:07","14:12"],["14:10","14:12","14:16","14:18","14:23","14:27","14:32"],["15:00","15:02","15:06","15:08","15:13","15:17","15:22"],["15:30","15:32","15:36","15:38","15:43","15:47","15:52"],["16:00","16:02","16:06","16:08","16:13","16:17","16:22"],["16:30","16:32","16:36","16:38","16:43","16:47","16:52"],["17:00","17:02","17:06","17:08","17:13","17:17","17:22"],["17:30","17:32","17:36","17:38","17:43","17:47","17:52"],["18:30","18:32","18:36","18:38","18:43","","18:48"],["19:00","19:02","19:06","19:08","19:13","","19:18"],["19:20","19:22","19:26","19:28","19:33","","19:38"],["19:40","19:42","19:46","19:48","19:53","","19:58"],["20:20","20:22","20:26","20:28","20:33","","20:38"],["21:30","21:32","21:36","21:38","","","21:43"],["22:20","22:22","22:26","22:28","","","22:33"],["23:10","23:12","23:16","23:18","","","23:23"],["00:00","00:02","00:06","00:08","","","00:13"]]},{"route":"sabuk","stops":["sb","m650","ww","cg","hp","mf","ms"],"trips":[["06:07","","","06:13","06:15","06:19","06:21"],["06:37","","","06:43","06:45","06:49","06:51"],["07:07","","","07:13","07:15","07:19","07:21"],["08:52","","08:55","09:00","09:02","09:06","09:08"],["09:54","09:59","10:03","10:08","10:10","10:14","10:16"],["10:54","10:59","11:03","11:08","11:10","11:14","11:16"],["11:54","11:59","12:03","12:08","12:10","12:14","12:16"],["13:14","13:19","13:23","13:28","13:30","13:34","13:36"],["13:34","13:39","13:43","13:48","13:50","13:54","13:56"],["14:14","14:19","14:23","14:28","14:30","14:34","14:36"],["14:34","14:39","14:43","14:48","14:50","14:54","14:56"],["15:24","15:29","15:33","15:38","15:40","15:44","15:46"],["15:54","15:59","16:03","16:08","16:10","16:14","16:16"],["16:24","16:29","16:33","16:38","16:40","16:44","16:46"],["16:54","16:59","17:03","17:08","17:10","17:14","17:16"],["17:24","17:29","17:33","17:38","17:40","17:44","17:46"],["17:54","17:59","18:03","18:08","18:10","18:14","18:16"],["18:50","","18:55","19:00","19:02","19:06","19:08"],["19:20","","19:25","19:30","19:32","19:36","19:38"],["19:40","","19:45","19:50","19:52","19:56","19:58"],["20:00","","20:05","20:10","20:12","20:16","20:18"],["20:40","","20:45","20:50","20:52","20:56","20:58"],["21:45","","","21:51","21:53","21:57","21:59"],["22:35","","","22:41","22:43","22:47","22:49"],["23:25","","","23:31","23:33","23:37","23:39"],["00:15","","","00:21","00:23","00:27","00:29"]]},{"route":"high1","stops":["ms","mf","hp","cg","ww","hill","val","val","hill","ww","cg","hp","mf","ms"],"trips":[["09:10","09:12","09:16","09:18","09:23","09:29","09:33","09:34","09:38","09:44","09:49","09:51","09:55","09:57"],["10:35","10:37","10:41","10:43","10:48","10:54","10:58","10:59","11:03","11:09","11:14","11:16","11:20","11:22"],["12:10","12:12","12:16","12:18","12:23","12:29","12:33","12:34","12:38","12:44","12:49","12:51","12:55","12:57"],["12:40","12:42","12:46","12:48","12:53","12:59","13:03","13:04","13:08","13:14","13:19","13:21","13:25","13:27"],["13:20","13:22","13:26","13:28","13:33","13:39","13:43","13:44","13:48","13:54","13:59","14:01","14:05","14:07"],["13:40","13:42","13:46","13:48","13:53","13:59","14:03","14:04","14:08","14:14","14:19","14:21","14:25","14:27"],["14:30","14:32","14:36","14:38","14:43","14:49","14:53","14:54","14:58","15:04","15:09","15:11","15:15","15:17"],["14:50","14:52","14:56","14:58","15:03","15:09","15:13","15:14","15:18","15:24","15:29","15:31","15:35","15:37"],["15:40","15:42","15:46","15:48","15:53","15:59","16:03","16:04","16:08","16:14","16:19","16:21","16:25","16:27"],["16:10","16:12","16:16","16:18","16:23","16:29","16:33","16:34","16:38","16:44","16:49","16:51","16:55","16:57"],["16:50","16:52","16:56","16:58","17:03","17:09","17:13","17:14","17:18","17:24","17:29","17:31","17:35","17:37"],["17:20","17:22","17:26","17:28","17:33","17:39","17:43","17:44","17:48","17:54","17:59","18:01","18:05","18:07"],["18:20","18:22","18:26","18:28","18:33","18:39","18:43","18:44","18:48","18:54","18:59","19:01","19:05","19:07"],["18:50","18:52","18:56","18:58","19:03","19:09","19:13","19:14","19:18","19:24","19:29","19:31","19:35","19:37"],["20:00","20:02","20:06","20:08","20:13","20:19","20:23","20:24","20:28","20:34","20:39","20:41","20:45","20:47"],["21:10","21:12","21:16","21:18","21:23","21:29","21:33","21:34","21:38","21:44","21:49","21:51","21:55","21:57"]]}]};
+/* 어드민(화면관리 > 셔틀 안내)이 올린 시간표가 있으면 그것을 쓴다(같은 사이트 localStorage). 노출 OFF면 시간 영역 숨김 */
+(function(){try{var raw=localStorage.getItem("high1_shuttle_timetable_v1");if(raw===null)return;var t=JSON.parse(raw);
+  TIMETABLE=(t&&t.visible!==false&&t.sheets&&t.sheets.length)?{valid_from:t.valid_from||"",valid_to:t.valid_to||"",sheets:t.sheets.map(function(s){return {route:s.route,stops:s.stops,trips:s.trips};})}:null;}catch(e){}})();
 var ROW=["ms","mf","hp","cg","ww","sb","hill","val","gh","cc","pal"];
 var LANE={sabuk:42,palace:74,high1:106};
 
 var UI={
- en:{title:"High1 Resort Shuttle Bus",sub:"Free circular shuttle · 3 routes · 11 stops",
+ en:{tt_all:"View full timetable",tt_all_h:"All departures: {O} → {X}",tt_legend:"Grey = already departed · highlighted = next departure",tt_dep:"Departures to {X}",tt_next:"Next",tt_then:"Then",tt_kst:"Korea time (KST)",tt_end:"Service ended for today",tt_vary:"Times may vary with traffic.",
+     title:"High1 Resort Shuttle Bus",sub:"Free circular shuttle · 3 routes · 11 stops",
      plan:"Find your route",from:"From",to:"To",routes:"Route map & boarding location",
      cond:"seasonal (when open)",same:"Departure and arrival are the same stop.",
      none:"No single route connects these stops. Transfer at Water World.",
      mapph:"Boarding map / photo to be added",placeholder:"Select a stop",tapstop:"Tap a stop on the map to see its boarding location.",boarding:"Boarding point",avail:"Available routes",
      note:"Timetables change by season and are not shown here — they will be added later. For current times call +82-1588-7789.",
-     prev:"Previous stop",next:"Next stop",close:"Close",viewboard:"View boarding location",
-     foot:"High1 Resort Shuttle · prototype v4 · Chinese labels & boarding images are placeholders (pending)"},
- zh:{title:"High1度假村循环巴士",sub:"免费循环巴士 · 3条线路 · 11个站点",
+     prev:"Previous stop",next:"Next stop",close:"Close",viewboard:"View boarding location",viewboard_tt:"Boarding & departure times",planhint:"Select From and To to see the next departure times.",
+     foot:"High1 Resort Shuttle · prototype v6 · Chinese labels & boarding images are placeholders (pending)"},
+ zh:{tt_all:"查看全部时刻表",tt_all_h:"全部发车时间：{O} → {X}",tt_legend:"灰色＝已发车 · 高亮＝即将发车",tt_dep:"前往{X}的发车时间",tt_next:"即将发车",tt_then:"下一班",tt_kst:"韩国时间(KST)",tt_end:"今日运营已结束",tt_vary:"时间可能因交通状况而变动。",
+     title:"High1度假村循环巴士",sub:"免费循环巴士 · 3条线路 · 11个站点",
      plan:"查找您的线路",from:"出发",to:"到达",routes:"线路图与乘车位置",
      cond:"旺季经停（营业时）",same:"出发站与到达站相同。",
      none:"没有直达线路，请在水上世界换乘。",
      mapph:"乘车地图 / 照片（稍后添加）",placeholder:"请选择站点",tapstop:"点击线路图上的站点查看乘车位置。",boarding:"上车点",avail:"可乘线路",
      note:"时刻表按季节变动，暂未显示，稍后添加。查询班次请拨打 +82-1588-7789。",
-     prev:"上一站",next:"下一站",close:"关闭",viewboard:"查看乘车位置",
-     foot:"High1度假村循环巴士 · 原型 v4 · 中文标签与乘车图为占位（待补）"},
- zht:{title:"High1度假村循環巴士",sub:"免費循環巴士 · 3條線路 · 11個站點",
+     prev:"上一站",next:"下一站",close:"关闭",viewboard:"查看乘车位置",viewboard_tt:"乘车位置及发车时间",planhint:"选择出发站和到达站，即可查看即将发车的时间。",
+     foot:"High1度假村循环巴士 · 原型 v6 · 中文标签与乘车图为占位（待补）"},
+ zht:{tt_all:"查看全部時刻表",tt_all_h:"全部發車時間：{O} → {X}",tt_legend:"灰色＝已發車 · 醒目＝即將發車",tt_dep:"前往{X}的發車時間",tt_next:"即將發車",tt_then:"下一班",tt_kst:"韓國時間(KST)",tt_end:"今日營運已結束",tt_vary:"時間可能因交通狀況而變動。",
+     title:"High1度假村循環巴士",sub:"免費循環巴士 · 3條線路 · 11個站點",
      plan:"查找您的線路",from:"出發",to:"到達",routes:"線路圖與乘車位置",
      cond:"旺季經停（營業時）",same:"出發站與到達站相同。",
      none:"沒有直達線路，請在水上世界換乘。",
      mapph:"乘車地圖 / 照片（稍後添加）",placeholder:"請選擇站點",tapstop:"點擊線路圖上的站點查看乘車位置。",boarding:"上車點",avail:"可乘線路",
      note:"時刻表按季節變動，暫未顯示，稍後添加。查詢班次請撥打 +82-1588-7789。",
-     prev:"上一站",next:"下一站",close:"關閉",viewboard:"查看乘車位置",
-     foot:"High1度假村循環巴士 · 原型 v4 · 中文標籤與乘車圖為佔位（待補）"},
- ko:{title:"하이원 리조트 셔틀버스",sub:"무료 순환 셔틀 · 3개 노선 · 11개 정류장",
+     prev:"上一站",next:"下一站",close:"關閉",viewboard:"查看乘車位置",viewboard_tt:"乘車位置及發車時間",planhint:"選擇出發站和到達站，即可查看即將發車的時間。",
+     foot:"High1度假村循環巴士 · 原型 v6 · 中文標籤與乘車圖為佔位（待補）"},
+ ko:{tt_all:"전체 시간표 보기",tt_all_h:"{O} → {X} 전체 출발 시간",tt_legend:"회색 = 이미 출발 · 강조 = 다가올 출발",tt_dep:"{X} 방면 출발 시간",tt_next:"다가올 출발",tt_then:"다음 출발",tt_kst:"한국시간(KST) 기준",tt_end:"오늘 운행 종료",tt_vary:"교통 상황에 따라 달라질 수 있습니다.",
+     title:"하이원 리조트 셔틀버스",sub:"무료 순환 셔틀 · 3개 노선 · 11개 정류장",
      plan:"노선 찾기",from:"출발",to:"도착",routes:"통합 노선도 & 탑승장소",
      cond:"영업 시 경유",same:"출발지와 도착지가 같습니다.",
      none:"직접 잇는 단일 노선이 없습니다. 워터월드에서 환승하세요.",
      mapph:"탑승장소 지도 / 사진 (추후 추가)",placeholder:"장소를 선택해 주세요",tapstop:"노선도에서 정류장을 선택하세요.",boarding:"승강장",avail:"탑승 가능 노선",
      note:"시간표는 시즌별로 변동되어 현재는 미표시입니다(추후 추가). 현재 운행 시간은 1588-7789로 문의하세요.",
-     prev:"이전 정류장",next:"다음 정류장",close:"닫기",viewboard:"탑승 위치 보기",
-     foot:"하이원 리조트 셔틀버스 · 프로토타입 v4 · 중문 라벨·탑승 이미지는 자리표시(예정)"}
+     prev:"이전 정류장",next:"다음 정류장",close:"닫기",viewboard:"탑승 위치 보기",viewboard_tt:"탑승장소 및 출발시간 안내",planhint:"출발과 도착을 모두 선택하면 다가올 출발 시간을 볼 수 있습니다.",
+     foot:"하이원 리조트 셔틀버스 · 프로토타입 v6 · 중문 라벨·탑승 이미지는 자리표시(예정)"}
 };
 
 var LANG="en", SEL=null, ORI=null, DST=null;
@@ -306,9 +467,121 @@ function buildMap(){
 
 /* ===== 탑승장소 이미지 패널 ===== */
 function buildPanel(){
-  if(!SEL){document.getElementById("imgcard").innerHTML='<div class="map-ph" style="border-radius:10px">🚏&nbsp; '+UI[LANG].tapstop+'</div>';return;}
+  if(!SEL){document.getElementById("imgcard").innerHTML='<div class="map-ph">'+IC.pin+' '+UI[LANG].tapstop+'</div>';return;}
   document.getElementById("imgcard").innerHTML=panelHtml(SEL,"");
 }
+/* ===== 시간표 — 출발·도착을 모두 고른 경우에만 출발 정류장 카드·팝업에 표시 (2026-10-26 PO) =====
+   - 노선별 다가올 출발 · 다음 출발(지난 시각 미노출 · 남은 시간 미표시) · 한국시간 기준
+   - 하루의 끝 = 새벽 4시(00:xx 차는 전날 운행 마지막 회차) · 남은 차 없으면 "오늘 운행 종료"
+   - 시간표 없음 또는 적용 기간 밖이면 영역 자체를 숨김 */
+function ttMin(t){var h=+t.slice(0,2),m=+t.slice(3,5);return (h<4?h+24:h)*60+m;}
+function ttNow(){ // 한국시간. 시연·검사용으로 주소 ?now=HH:MM 지원
+  var q=new URLSearchParams(location.search).get("now");
+  if(/^\d{2}:\d{2}$/.test(q||""))return {min:ttMin(q),date:""};
+  var k=new Date(Date.now()+9*3600000),h=k.getUTCHours(),m=k.getUTCMinutes();
+  var sd=new Date(Date.now()+9*3600000-(h<4?86400000:0)).toISOString().slice(0,10); // 운행일(새벽 4시 전이면 전날)
+  return {min:(h<4?h+24:h)*60+m,date:sd};
+}
+function ttActive(){
+  if(!TIMETABLE||!TIMETABLE.sheets||!TIMETABLE.sheets.length)return false;
+  var d=ttNow().date; if(!d)return true;
+  if(TIMETABLE.valid_from&&d<TIMETABLE.valid_from)return false;
+  if(TIMETABLE.valid_to&&d>TIMETABLE.valid_to)return false;
+  return true;
+}
+/* o→d 출발 시각(노선별). 시트 안에서 o 다음에 처음 나오는 d까지(사이에 o가 또 나오면 그 구간 제외) · 두 정류장 모두 서는 회차만 */
+function ttDepartures(o,d){
+  var now=ttNow().min;
+  return ttAllDepartures(o,d).map(function(x){
+    return {route:x.route,times:x.times.filter(function(t){return ttMin(t)>=now;}).slice(0,2)};
+  });
+}
+/* o→d 하루 전체 출발 시각(노선별 · 지난 시각 포함 · 운행일 순서 = 새벽 4시 기준) — 전체 시간표 팝업과 다가올·다음 출발이 함께 쓴다 */
+function ttAllDepartures(o,d){
+  return ROUTES.map(function(r){
+    var deps=[],served=false;
+    TIMETABLE.sheets.filter(function(sh){return sh.route===r.id;}).forEach(function(sh){
+      var st=sh.stops;
+      for(var i=0;i<st.length;i++){ if(st[i]!==o)continue;
+        for(var j=i+1;j<st.length;j++){ if(st[j]===o)break; if(st[j]!==d)continue;
+          served=true;
+          sh.trips.forEach(function(tr){ if(tr[i]&&tr[j])deps.push(tr[i]); });
+          break; } }
+    });
+    if(!served)return null;
+    deps=deps.filter(function(t,k,a){return a.indexOf(t)===k;}).sort(function(a,b){return ttMin(a)-ttMin(b);});
+    return {route:r,times:deps};
+  }).filter(Boolean);
+}
+function ttHtml(id){
+  if(!ttActive()||!ORI||!DST||id!==ORI)return "";
+  var rows=ttDepartures(ORI,DST); if(!rows.length)return "";
+  var u=UI[LANG],cond=CONDITIONAL[ORI]||CONDITIONAL[DST];
+  return '<div class="tt"><div class="tt-h">'+IC.clock+' '+u.tt_dep.replace("{X}",STOPS[DST][LANG])+'</div>'+
+    '<table><thead><tr><th></th><th>'+u.tt_next+'</th><th>'+u.tt_then+'</th></tr></thead><tbody>'+
+    rows.map(function(x){
+      var chip='<span class="tt-rt" style="background:'+x.route.color+'">'+x.route.num+'</span>'+x.route.name[LANG];
+      return '<tr><td class="tt-name">'+chip+'</td>'+(x.times.length
+        ? '<td class="tt-t">'+x.times[0]+'</td><td class="tt-t2">'+(x.times[1]||"–")+'</td>'
+        : '<td colspan="2" class="tt-end">'+u.tt_end+'</td>')+'</tr>';
+    }).join("")+'</tbody></table>'+
+    '<div class="tt-foot">'+u.tt_kst+' · '+u.tt_vary+(cond?' ＊'+u.cond:'')+'</div>'+
+    '<button type="button" class="tt-all" onclick="openFull(this)">'+u.tt_all+' ›</button></div>';
+}
+/* 전체 시간표 팝업 내용 — 노선별, 시간대(시) 줄. 지난 시각 흐림 · 노선마다 다가올 출발 1개 강조 */
+function fullHtml(){
+  var now=ttNow().min,u=UI[LANG];
+  return ttAllDepartures(ORI,DST).map(function(x){
+    var nx=null; x.times.some(function(t){if(ttMin(t)>=now){nx=t;return true;}return false;});
+    var hours=[],by={};
+    x.times.forEach(function(t){var h=t.slice(0,2);if(!by[h]){by[h]=[];hours.push(h);}by[h].push(t);});
+    var head='<div class="fr-h" style="background:'+x.route.color+'"><span class="fr-num">'+x.route.num+'</span><span class="fr-nm">'+x.route.name[LANG]+'</span>'+
+      (nx?'<span class="fr-nx">'+u.tt_next+' <b>'+nx+'</b></span>':(x.times.length?'<span class="fr-nx">'+u.tt_end+'</span>':''))+'</div>';
+    return '<div class="fr" style="--rc:'+x.route.color+'">'+head+'<table><tbody>'+hours.map(function(h){
+      return '<tr><td class="fr-hr">'+h+'</td><td><div class="fr-ts">'+by[h].map(function(t){
+        var c=t===nx?' nx':(ttMin(t)<now?' past':'');
+        return '<span class="fr-t'+c+'"'+(t===nx?' aria-current="time"':'')+'>'+t+'</span>';
+      }).join("")+'</div></td></tr>';
+    }).join("")+'</tbody></table></div>';
+  }).join("");
+}
+var fullFocus=null;
+function fullOpen(){return !document.getElementById("full").hidden;}
+function renderFull(){
+  var u=UI[LANG],cond=CONDITIONAL[ORI]||CONDITIONAL[DST];
+  document.getElementById("full-ttl").textContent=u.tt_all_h.replace("{O}",STOPS[ORI][LANG]).replace("{X}",STOPS[DST][LANG]);
+  document.getElementById("full-sub").textContent=u.tt_kst+' · '+u.tt_legend+' · '+u.tt_vary+(cond?' ＊'+u.cond:'');
+  document.getElementById("full-body").innerHTML=fullHtml();
+  document.getElementById("full-x").setAttribute("aria-label",u.close);
+}
+function openFull(btn){
+  if(!ORI||!DST||!ttActive())return;
+  fullFocus=btn||document.activeElement;
+  var f=document.getElementById("full"),box=f.querySelector(".full-box");
+  renderFull(); f.hidden=false;
+  if(isMobile()){ box.style.top=""; f.style.height=""; popFrame(1); }
+  else { // PC: 버튼을 누른 자리 근처(문서 기준)에 띄우고, 어두운 배경은 문서 전체를 덮는다
+    var docH=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight);
+    var y=btn?btn.getBoundingClientRect().top+window.scrollY:window.scrollY;
+    var bh=Math.min(box.offsetHeight||620,620);
+    f.style.height=docH+"px";
+    box.style.top=Math.max(12,Math.min(y-bh/2,docH-bh-12))+"px";
+  }
+  document.body.classList.add("full-on");
+  var nx=document.querySelector("#full-body .nx"); // 다가올 출발이 보이도록
+  if(nx)nx.scrollIntoView({block:"nearest"});
+  document.getElementById("full-x").focus();
+}
+function closeFull(){
+  if(!fullOpen())return;
+  document.getElementById("full").hidden=true;
+  document.body.classList.remove("full-on");
+  if(!sheetOpen()) popFrame(0);
+  if(fullFocus&&fullFocus.isConnected&&fullFocus.focus)fullFocus.focus();
+  else if(sheetOpen())document.getElementById("sheet-x").focus();
+}
+document.getElementById("full-x").addEventListener("click",closeFull);
+document.getElementById("full-bg").addEventListener("click",closeFull);
 /* PC 이미지 카드·모바일 팝업 공용 내용 */
 function panelHtml(id,ttlId){
   var serv=servingRoutes(id);
@@ -316,11 +589,11 @@ function panelHtml(id,ttlId){
   var cond=CONDITIONAL[id]?'<div class="cond">＊'+UI[LANG].cond+'</div>':'';
   return '<div class="ttl"'+(ttlId?' id="'+ttlId+'"':'')+'>'+STOPS[id][LANG]+'</div>'+
     '<div class="en">'+STOPS[id].en+'</div>'+cond+
-    '<div class="serv">'+dots+'</div>'+
+    '<div class="serv">'+dots+'</div>'+ttHtml(id)+
     '<div class="imgwrap">'+
       '<img src="stops/'+id+'.jpg" alt="" data-id="'+id+'" data-try="jpg" onerror="imgFallback(this)">'+
       buildPinLabels(id)+
-      '<div class="map-ph" style="display:none">🗺 '+UI[LANG].mapph+'</div>'+
+      '<div class="map-ph" style="display:none">'+IC.map+' '+UI[LANG].mapph+'</div>'+
     '</div>';
 }
 /* 핀 라벨 — 한국어는 원본 유지(오버레이 없음), EN·ZH만 번역 오버레이 */
@@ -348,7 +621,9 @@ function renderSheet(){
   var i=ROW.indexOf(SEL),u=UI[LANG];
   document.getElementById("sheet-body").innerHTML=panelHtml(SEL,"sheet-ttl");
   var p=document.getElementById("sheet-prev"),n=document.getElementById("sheet-next");
-  p.textContent="‹ "+u.prev; n.textContent=u.next+" ›";
+  // 이전·다음 버튼 = 넘어갈 정류장 이름도 함께 (PO 11-30 「눌러 보게 유도」)
+  p.innerHTML='<span>‹ '+u.prev+'</span>'+(i>0?'<small>'+nm(ROW[i-1])+'</small>':'');
+  n.innerHTML='<span>'+u.next+' ›</span>'+(i<ROW.length-1?'<small>'+nm(ROW[i+1])+'</small>':'');
   p.disabled=i<=0; n.disabled=i>=ROW.length-1;
   document.getElementById("sheet-cnt").textContent=(i+1)+" / "+ROW.length;
   document.getElementById("sheet-x").setAttribute("aria-label",u.close);
@@ -358,12 +633,14 @@ function openSheet(){
   if(!sheetOpen())lastFocus=document.activeElement;
   renderSheet();
   document.getElementById("sheet").hidden=false;
+  popFrame(1);
   document.body.classList.add("lock");
   document.getElementById("sheet-x").focus();
 }
 function closeSheet(){
   if(!sheetOpen())return;
   document.getElementById("sheet").hidden=true;
+  if(!fullOpen()) popFrame(0);
   document.body.classList.remove("lock");
   if(lastFocus&&lastFocus.focus)lastFocus.focus();
 }
@@ -375,7 +652,7 @@ document.getElementById("sheet-x").addEventListener("click",closeSheet);
 document.getElementById("sheet-bg").addEventListener("click",closeSheet);
 document.getElementById("sheet-prev").addEventListener("click",function(){stepSheet(-1);});
 document.getElementById("sheet-next").addEventListener("click",function(){stepSheet(1);});
-document.addEventListener("keydown",function(e){if(e.key==="Escape")closeSheet();});
+document.addEventListener("keydown",function(e){if(e.key!=="Escape")return; if(fullOpen())closeFull(); else closeSheet();}); // 전체 시간표가 열려 있으면 그것만 닫는다
 window.addEventListener("resize",function(){if(!isMobile())closeSheet();});
 
 /* ===== 검색 ===== */
@@ -402,18 +679,21 @@ function onPick(){
     box.innerHTML = m.length
       ? '<div class="res-h">'+u.avail+'</div><div class="rt-chips">'+m.map(function(r){return '<span class="rt-chip" style="background:'+r.color+'">'+r.num+' '+r.name[LANG]+'</span>';}).join("")+'</div>'
       : '<div class="msg">'+u.none+'</div>';
-    box.innerHTML+='<button type="button" class="viewboard" onclick="openSheet()">🚏 '+u.viewboard+'</button>';
-  } else { ORI=null;DST=null;box.className="result";box.innerHTML=""; }
-  buildMap(); buildPanel();
+    document.getElementById("vbwrap").innerHTML='<button type="button" class="viewboard" onclick="openSheet()">'+IC.pin+' '+(m.length&&ttActive()?u.viewboard_tt:u.viewboard)+'</button>'; // 시간표가 있으면 "탑승장소 및 출발시간" 
+  } else { ORI=null;DST=null;box.className="result";box.innerHTML="";document.getElementById("vbwrap").innerHTML=""; }
+  buildMap(); buildPanel(); syncPlanHint();
 }
 
+function syncPlanHint(){var h=document.getElementById("t-planhint");h.textContent=UI[LANG].planhint;h.style.display=(ttActive()&&!(ORI&&DST))?"":"none";}
 function renderStatic(){
   var u=UI[LANG];document.documentElement.lang={en:"en",zh:"zh-Hans",zht:"zh-Hant"}[LANG]||LANG;
   var set=function(id,v){document.getElementById(id).textContent=v;};
   set("t-title",u.title);set("t-sub",u.sub);set("t-plan",u.plan);set("t-from",u.from);
   set("t-to",u.to);set("t-routes",u.routes);set("t-tapguide",u.tapstop);set("t-note",u.note);set("t-foot",u.foot);
+  document.getElementById("t-note").style.display=ttActive()?"none":"";
+  syncPlanHint(); // 시간표가 있으면 "시간표 미표시" 안내 숨김
 }
-function renderAll(){renderStatic();buildSelectors();buildPanel();onPick();if(sheetOpen())renderSheet();}
+function renderAll(){renderStatic();buildSelectors();buildPanel();onPick();if(sheetOpen())renderSheet();if(fullOpen())renderFull();}
 
 document.getElementById("lang").addEventListener("click",function(e){
   if(e.target.tagName!=="BUTTON")return;LANG=e.target.getAttribute("data-l");
@@ -421,7 +701,13 @@ document.getElementById("lang").addEventListener("click",function(e){
   renderAll();});
 document.getElementById("from").addEventListener("change",onPick);
 document.getElementById("to").addEventListener("change",onPick);
+// 사이트 안에 넣어 열 때(?embed=1): 자체 언어 버튼 숨김 + 사이트 언어(?lang=en|zh|zht|ko)를 따름. 단독으로 열면 기존 그대로
+(function(){var q=new URLSearchParams(location.search),l=q.get("lang");
+  if(["en","zh","zht","ko"].indexOf(l)>=0)LANG=l;
+  if(q.get("embed")==="1"){document.getElementById("lang").style.display="none";
+    var post=function(){ parent.postMessage({h1Frame:1,h:Math.ceil(document.body.getBoundingClientRect().height+parseFloat(getComputedStyle(document.body).marginTop)+parseFloat(getComputedStyle(document.body).marginBottom))},'*'); }; window.addEventListener('load',post); if(window.ResizeObserver) new ResizeObserver(post).observe(document.body); post(); /* 사이트에 내용 높이를 알림 → 사이트가 칸 높이를 맞춰 스크롤 1개 */}})();
 renderAll();
+setInterval(function(){if(ORI&&DST){buildPanel();if(sheetOpen())renderSheet();if(fullOpen())document.getElementById("full-body").innerHTML=fullHtml();}},60000); // 1분마다 지난 출발 제외 · 전체 시간표 흐림·강조 갱신
 </script>
 </body>
 </html>

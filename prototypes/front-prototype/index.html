@@ -3,54 +3,83 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>High1 Front Bridge v0.8.41</title>
-    <link rel="stylesheet" href="styles.css" />
-    <style>
-      .topbar-right { margin-left: auto; }
-      .gnb-acc { position: relative; }
-      .gnb-acc-btn { color: rgba(255,255,255,.9); text-decoration: none; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-block; padding: 8px 2px; }
-      .gnb-acc-btn:hover { color: #fff; }
-      .gnb-acc-menu { display: none; position: absolute; top: 100%; left: 0; min-width: 132px; background: #fff; border: 1px solid #e0e0da; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.15); padding: 6px 0; z-index: 60; }
-      .gnb-acc:hover .gnb-acc-menu { display: block; }
-      .gnb-acc-menu a { display: block; padding: 9px 18px; font-size: 13px; color: #333; text-decoration: none; }
-      .gnb-acc-menu a:hover { background: #f5f5f2; color: #7c3aed; }
-    </style>
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>High1 Front Bridge v0.8.130</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css?v=20261201c" />
+    <link rel="stylesheet" href="design-d.css?v=20261201c" />
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-inner">
-        <a href="#/" class="logo"><img src="logo.png" alt="high1 resort" class="logo-img" /></a>
+        <a href="#/" class="logo"><img src="assets/d/logo.svg" alt="High1 Resort" class="logo-img" /></a>
+        <div class="m-util">
+          <button type="button" class="m-lang" id="langBtnM" aria-label="Language"><img src="assets/d/ic-globe.png" alt="" /><span class="lang-code">EN</span><svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></button>
+          <button type="button" class="signin-btn m-signin" id="signinBtnM">Sign in</button>
+        </div>
+        <button type="button" class="m-nav-btn" id="mNavBtn" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
         <div class="topbar-right">
-          <select id="langSelect" class="lang-select" aria-label="Language">
-            <option value="en">English</option>
-            <option value="zh">中文</option>
-            <option value="ko">한국어</option>
-          </select>
-          <div class="gnb-acc">
-            <a class="gnb-acc-btn" href="#/bridge/HOTEL">Accommodation <span style="font-size:9px">▾</span></a>
-            <div class="gnb-acc-menu">
-              <a href="#/bridge/HOTEL">Hotel</a>
-              <a href="#/bridge/CONDO">Condo</a>
+          <div class="m-drawer-h"><a href="#/" class="m-home" id="mHome" aria-label="Home"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.333 8.333L10 2.917l6.667 5.416v7.917a.833.833 0 0 1-.834.833H12.5v-5H7.5v5H4.167a.833.833 0 0 1-.834-.833V8.333z"/></svg><span>Home</span></a></div>
+          <button type="button" class="m-nav-close" id="mNavClose" aria-label="Close menu"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5"/></svg></button>
+          <button type="button" class="signin-btn m-drawer-signin" id="signinBtnD">Sign in</button>
+          <!-- D안 GNB (PO 11-27): 1뎁스 클릭 = 하위 메뉴 열기 · 아이콘 + › · 열린 메뉴 아래 보라 2px -->
+          <div class="gnb-acc" id="stayNav">
+            <a class="gnb-acc-btn" href="javascript:void(0)" aria-expanded="false">Stays <svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></a>
+            <div class="gnb-acc-menu" id="stayNavMenu">
+              <a href="#/bridge/HOTEL" data-ic="hotel">Hotel</a>
+              <a href="#/bridge/CONDO" data-ic="bed">Condominium</a>
             </div>
           </div>
           <div class="gnb-acc" id="ticketNav">
-            <a class="gnb-acc-btn" href="#/ticket/search">Ticket <span style="font-size:9px">▾</span></a>
+            <a class="gnb-acc-btn" href="javascript:void(0)" aria-expanded="false">Tickets <svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></a>
             <div class="gnb-acc-menu" id="ticketNavMenu"></div>
           </div>
-          <div class="gnb-acc" id="myNav">
-            <a class="gnb-acc-btn" href="javascript:void(0)">Mypage <span style="font-size:9px">▾</span></a>
-            <div class="gnb-acc-menu" id="myNavMenu">
-              <a href="javascript:void(0)" data-my="profile">Profile</a>
-              <a href="javascript:void(0)" data-my="bookings">My Bookings</a>
-              <a href="javascript:void(0)" data-my="event">Event</a>
-              <a href="javascript:void(0)" data-my="cs">CS Center</a>
-              <a href="javascript:void(0)" data-my="logout" id="myLogout">Log out</a>
+          <div class="gnb-acc" id="tourNav">
+            <a class="gnb-acc-btn" href="javascript:void(0)" aria-expanded="false">Tours <svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></a>
+            <div class="gnb-acc-menu" id="tourNavMenu"></div>
+          </div>
+          <div class="gnb-acc" id="infoNav">
+            <a class="gnb-acc-btn" href="javascript:void(0)" aria-expanded="false">Travel info <svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></a>
+            <div class="gnb-acc-menu" id="infoNavMenu">
+              <a href="#/info/cs" data-ic="chat">CS Center</a>
+              <a href="#/info/resort-map" data-ic="map">Resort Map</a>
+              <a href="#/info/shuttle-bus" data-ic="bus">Shuttle Bus</a>
+              <a href="#/faq" data-ic="help">FAQ</a>
+              <a href="#/info/notices" data-ic="info">Notices</a>
             </div>
           </div>
-          <button type="button" class="signin-btn" id="signinBtn" style="background:#7c3aed;color:#fff;border:none;border-radius:14px;font-size:11px;padding:5px 12px;margin-left:4px;cursor:pointer">Sign in / up</button>
+          <div class="lang-wrap">
+            <button type="button" class="lang-btn" id="langBtn" aria-expanded="false"><img src="assets/d/ic-globe.png" alt="" /><span class="lbl-d lang-name">English</span><svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></button>
+            <div class="ldd" id="langDd" role="listbox" aria-label="Language"><div class="ldd-h">Language</div></div>
+          </div>
+          <select id="langSelect" class="lang-select" aria-label="Language" hidden>
+            <option value="en">English</option>
+            <option value="zh">简体中文</option>
+            <option value="zht">繁體中文</option>
+            <option value="ko">한국어</option>
+          </select>
+          <div class="gnb-acc gnb-my" id="myNav">
+            <a class="gnb-acc-btn" href="javascript:void(0)" aria-expanded="false"><img src="assets/d/ic-bookings.png" alt="" class="gnb-uic" /><span class="lbl-d">My page</span> <svg class="gnb-chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.33331 6.33398L7.99998 10.0007L11.6666 6.33398"/></svg></a>
+            <div class="gnb-acc-menu" id="myNavMenu">
+              <a href="javascript:void(0)" data-my="profile" data-ic="user">Profile</a>
+              <a href="javascript:void(0)" data-my="bookings" data-ic="ticket">My bookings</a>
+              <a href="javascript:void(0)" data-my="logout" id="myLogout" data-ic="logout">Log out</a>
+            </div>
+          </div>
+          <button type="button" class="signin-btn" id="signinBtn">Sign in</button>
+          <button type="button" class="m-drawer-logout" id="logoutBtnD"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.33333 17.0833H5C4.33696 17.0833 3.70107 16.8199 3.23223 16.3511C2.76339 15.8822 2.5 15.2464 2.5 14.5833V5.41667C2.5 4.75363 2.76339 4.11774 3.23223 3.64889C3.70107 3.18005 4.33696 2.91667 5 2.91667H8.33333"/><path d="M13.3333 14.1667L17.5 10L13.3333 5.83333M17.5 10H7.5"/></svg><span>Log out</span></button>
         </div>
+        <span class="gm-bar" aria-hidden="true"></span>
       </div>
     </header>
+    <div class="m-nav-back" id="mNavBack"></div>
+    <!-- 모바일 언어 바텀시트 (디자인 sh-lang) -->
+    <div class="d-ov-dim lang-dim" id="langDim" hidden></div>
+    <div class="sheet sh-lang" id="langSheet" role="dialog" aria-label="Language" hidden><div class="sh-handle"><i></i></div><div class="ov-head"><h2>Language</h2><button type="button" class="ov-close" id="langSheetClose" aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5"/></svg></button></div><div class="sh-body" id="langSheetBody"></div></div>
 
     <main id="app"></main>
 
@@ -79,12 +108,13 @@
           <div id="rdGallery" class="rd-gallery"></div>
           <div class="rd-aside">
             <div id="rdDesc" class="rd-desc"></div>
-            <h3 class="rd-section-title">Information</h3>
-            <ul id="rdInfo" class="rd-info"></ul>
+            <div class="rd-info-box"><h3 id="rdInfoTitle" class="rd-section-title">Information</h3>
+            <ul id="rdInfo" class="rd-info"></ul></div>
             <div id="rdServices" class="rd-services"></div>
           </div>
         </div>
         <div class="rd-foot">
+          <div id="rdCond" class="rd-cond" style="display:none"></div>
           <button type="button" class="btn-cta" id="rdSelectRoom">Select Room</button>
         </div>
       </div>
@@ -93,16 +123,24 @@
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <div class="footer-logo">high<span>1</span></div>
-        <div class="footer-info">
-          <p>265, High1-gil, Gohan-eup, Jeongseon-gun, Gangwon-do, Korea</p>
-          <p>TEL. 1588-7789</p>
-          <p class="footer-copy">COPYRIGHT 2020 BY KANGWON LAND INC. ALL RIGHTS RESERVED.</p>
+        <div class="f-brand">
+          <div class="f-logo"><img src="assets/d/logo.svg" alt="High1 Resort" /></div>
+          <div class="footer-info">
+            <p>265 HIGH1-GIL, SABUK-EUP, JEONGSEON-GUN, GANGWON STATE, SOUTH KOREA</p>
+            <p>TEL +82-1588-7789, +82-033-590-7700</p>
+            <p class="footer-copy">COPYRIGHT(C) 2019 BY KANGWON LAND,INC. ALL RIGHTS RESERVED.</p>
+          </div>
+        </div>
+        <div class="f-div"></div>
+        <div class="f-inq">
+          <h3>Inquiries</h3>
+          <p>We will help relieve any issues that you have when using High1.</p>
+          <div class="f-contacts"><p>CS Email : <b>cs@high1global.com</b></p><p>WhatsApp : <b>+82 10 3279 1687</b></p></div>
         </div>
       </div>
     </footer>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
-    <script src="app.js"></script>
+    <script src="app.js?v=20261201c"></script>
   </body>
 </html>
