@@ -369,7 +369,7 @@ function formatWon(n) {
   const v = Math.max(0, Number(n) || 0);
   return uiState.lang === "ko"
     ? `${v.toLocaleString("ko-KR")}원`
-    : `${v.toLocaleString("en-US")} KRW`; // 11-27 PO: 홈 카드와 같게 KRW 뒤붙임
+    : `KRW ${v.toLocaleString("en-US")}`; // 12-02 PO: 모든 금액 「KRW NN」 (구 11-27 「NN KRW」)
 }
 
 function loadBedMap() {
@@ -1430,17 +1430,22 @@ function showLoadingOverlay(text) {
 }
 function hideLoadingOverlay() { const ov = document.getElementById("loadingOverlay"); if (ov) ov.remove(); }
 
+/* 검색바 「Products」 칸 — 디자인 3차 (12-01): PC = 폭 240 드롭다운 / 1023 이하 = 바텀시트 · 고르면 검색바만 바뀜(이동은 [Search]) — 기존 동작 그대로 */
+const D_PRODS = (L) => [["acc", L("숙소", "Stays"), "fill_bed"], ["ticket", L("티켓", "Tickets"), "fill_ticket"], ["tour", L("투어", "Tours"), "fill_bus"]];
+function dProdFieldHtml(dom, L) {
+  const list = D_PRODS(L); const cur = list.find((x) => x[0] === dom) || list[0];
+  const rows = list.map(([v, lb, ic]) => `<button type="button" class="pd-row" data-dom="${v}" aria-selected="${v === dom}"><img src="assets/d3/ic/${ic}.png" alt=""><span>${escapeHtml(lb)}</span>${v === dom ? SR_CHECK : ""}</button>`).join("");
+  const pop = !uiState.prodOpen ? "" : isWebW() ? `<div class="pdd" role="listbox">${rows}</div>`
+    : `<div class="d-ov-dim open" data-prod-close></div><div class="sheet sh-prod open" role="dialog" aria-label="Products"><div class="sh-handle"><i></i></div><div class="ov-head"><h2>${escapeHtml(L("상품", "Products"))}</h2><button type="button" class="ov-close" data-prod-close aria-label="Close">${D_CLOSE}</button></div><div class="sh-body">${rows}</div></div>`;
+  return `<div class="d-fwrap d-prod-wrap"><button type="button" class="d-field${uiState.prodOpen ? " on" : ""}" id="domBtn" aria-expanded="${!!uiState.prodOpen}"><img src="assets/d3/ic/${cur[2]}.png" alt="" class="d-fic"><span class="txt"><span class="lbl">${escapeHtml(L("상품", "Products"))}</span><span class="val">${escapeHtml(cur[1])}</span></span>${D_CHEV_D()}</button>${pop}</div><span class="sdiv sdiv-prod" aria-hidden="true"></span>`;
+}
 /* ─── 공용 검색바 (메인·검색결과 공유 · 디자인 D안 sbar) ─── */
 function renderSearchBar(pax, draft, minYmd, L, topMargin, opts) {
   const r0 = pax.rooms[0] || { adults: 2, children: 0, childAges: [] };
   const isTicket = uiState.searchDomain === "ticket";
   const isTour = uiState.searchDomain === "tour"; // 투어(2026-09-30) — 티켓과 같이 날짜 하루 선택
   // 홈은 검색 카드 탭으로 고른다 → 숨은 선택 상자 / 다른 화면은 칸 하나로 보임
-  const domainSel = (opts && opts.hideDomain) ? "" : `<div class="d-dom"><select id="domainSel" aria-label="Domain">
-        <option value="acc" ${!isTicket && !isTour ? "selected" : ""}>Stays</option>
-        <option value="ticket" ${isTicket ? "selected" : ""}>Tickets</option>
-        <option value="tour" ${isTour ? "selected" : ""}>Tours</option>
-      </select></div>`;
+  const domainSel = (opts && opts.hideDomain) ? "" : dProdFieldHtml(isTicket ? "ticket" : isTour ? "tour" : "acc", L); // 디자인 3차 상품 칸 (12-01 · 구 select)
   const wrapOpen = `<div class="sbar d-sbar${isTicket || isTour ? " single" : ""}" style="margin:${topMargin}">`;
   const btn = `<button type="button" id="mainSearch" class="d-search-btn">${escapeHtml(L("검색", "Search"))}</button>`;
   if (isTour) {
@@ -1473,14 +1478,15 @@ function commitSearch(pax, draft) {
 
 function wireSearchBar(app, ctx) {
   const { pax, draft, minYmd, L, rerender, onSearch } = ctx;
-  // 도메인 토글(Stays/Tickets/Tours)
-  app.querySelector("#domainSel")?.addEventListener("change", (e) => {
-    const v = e.target.value;
+  // 상품 칸(Stays/Tickets/Tours) — 디자인 3차 (12-01). 바꿔도 화면 이동 없음 — 검색바만 전환, [검색]으로만 이동(2026-10-01 PO)
+  const plock = (on) => { const m = on && !isWebW(); document.documentElement.style.overflow = m ? "hidden" : ""; document.body.classList.toggle("d-ov-open", m); };
+  app.querySelector("#domBtn")?.addEventListener("click", (e) => { e.stopPropagation(); uiState.prodOpen = !uiState.prodOpen; uiState.calOpen = false; uiState.paxOpen = false; plock(uiState.prodOpen); rerender(); });
+  app.querySelectorAll("[data-dom]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); const v = b.dataset.dom;
     uiState.searchDomain = v === "ticket" ? "ticket" : v === "tour" ? "tour" : "acc";
-    uiState.calOpen = false; uiState.paxOpen = false;
-    // 도메인을 바꿔도 화면 이동 없음 — 검색바만 전환, [검색]으로만 이동(2026-10-01 PO: 티켓·투어 결과에서 숙소로 바꿔도 결과 화면 유지)
-    rerender();
-  });
+    uiState.prodOpen = false; uiState.calOpen = false; uiState.paxOpen = false; plock(false); rerender();
+  }));
+  app.querySelectorAll("[data-prod-close]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); uiState.prodOpen = false; plock(false); rerender(); }));
   const single = uiState.searchDomain === "ticket" || uiState.searchDomain === "tour";
   const key = uiState.searchDomain === "tour" ? "tourSearchDate" : "ticketUseDate";
   const sMin = uiState.searchDomain === "tour" ? tourMinBookableF() : minYmd;
@@ -1489,7 +1495,7 @@ function wireSearchBar(app, ctx) {
   const lock = (on) => { const m = on && !isWebW(); document.documentElement.style.overflow = m ? "hidden" : ""; document.body.classList.toggle("d-ov-open", m); };
   // 날짜 칸 — 열 때 지금 값을 임시값으로 복사 · [Apply]로 반영 · 닫으면 취소
   app.querySelector(single ? "#sDateBtn" : "#dateBtn")?.addEventListener("click", () => {
-    uiState.calOpen = !uiState.calOpen; uiState.paxOpen = false;
+    uiState.calOpen = !uiState.calOpen; uiState.paxOpen = false; uiState.prodOpen = false;
     if (uiState.calOpen) {
       uiState.calTmp = single ? { ci: uiState[key] || "", co: "" } : { ci: draft.ci || "", co: draft.co || "" };
       uiState.calMonth = calFirstOfMonth(uiState.calTmp.ci || (single ? sMin : minYmd));
@@ -1515,7 +1521,7 @@ function wireSearchBar(app, ctx) {
   });
   if (single) {
     app.querySelector("#mainSearch")?.addEventListener("click", () => {
-      uiState.calOpen = false; lock(false);
+      uiState.calOpen = false; uiState.prodOpen = false; uiState.srEdit = false; lock(false);
       const tour = uiState.searchDomain === "tour";
       showLoadingOverlay(tour ? L("투어 검색 중…", "Searching tours…") : L("티켓 검색 중…", "Searching tickets…"));
       setTimeout(() => { hideLoadingOverlay(); location.hash = tour ? "#/tour/search" : "#/ticket/search"; render(); }, 400);
@@ -1525,7 +1531,7 @@ function wireSearchBar(app, ctx) {
   // 인원 — 객실 1개 고정 (라이브 정책) · 임시값 · [Apply]로 반영
   const r0 = () => (pax.rooms[0] || (pax.rooms[0] = { adults: 2, children: 0, childAges: [] }));
   app.querySelector("#paxBtn")?.addEventListener("click", () => {
-    uiState.paxOpen = !uiState.paxOpen; uiState.calOpen = false; uiState.paxAgeOpen = null;
+    uiState.paxOpen = !uiState.paxOpen; uiState.calOpen = false; uiState.prodOpen = false; uiState.paxAgeOpen = null;
     if (uiState.paxOpen) { const r = r0(); uiState.paxTmp = { adults: r.adults, children: r.children, childAges: [...(r.childAges || [])] }; }
     lock(uiState.paxOpen); rerender();
   });
@@ -1548,6 +1554,7 @@ function wireSearchBar(app, ctx) {
     uiState.paxOpen = false; uiState.paxTmp = null; lock(false); rerender();
   });
   app.querySelector("#mainSearch")?.addEventListener("click", () => {
+    uiState.prodOpen = false;
     pax.rooms = [r0()]; // 예전에 여러 객실로 저장된 값이 있어도 1객실로 (라이브 정책)
     const badAges = pax.rooms.some((r) => r.children > 0 && r.childAges.some((a) => a === "" || a == null));
     if (badAges) { uiAlert(L("아동 나이를 모두 선택하세요.", "Please select all child ages.")); uiState.paxOpen = true; rerender(); return; }
@@ -1590,7 +1597,7 @@ function renderMain(app) {
       ${heroes.length > 1 ? `<div class="d-slide-ctl"><button class="hero-prev" aria-label="Previous slide"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.0833 5L7.08325 10L12.0833 15"/></svg></button><span class="cnt">${uiState.heroIdx + 1} / ${heroes.length}</span><span class="dots" aria-hidden="true">${heroes.map((_, i) => `<i class="${i === uiState.heroIdx ? "on" : ""}" data-hero-go="${i}"></i>`).join("")}</span><button class="hero-next" aria-label="Next slide"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9165 5L12.9165 10L7.9165 15"/></svg></button></div>` : ""}
       <div class="d-search">
         <div class="d-itabs" role="tablist">${itab("acc", "Stays", `<img src="assets/d/ic-tab-stay.png" alt="">`)}${itab("ticket", "Tickets", `<img src="assets/d/ic-bookings.png" alt="">`)}${itab("tour", "Tours", `<img src="assets/d/ic-tab-ticket.png" alt="">`)}</div>
-        <div class="d-sbody">${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0")}</div>
+        <div class="d-sbody">${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0", { hideDomain: true })}</div>
       </div></div></div>`;
   const heroHtml = `<section class="d-hero"><div class="d-hero-media main-hero" style="${cur ? "" : "height:220px"}">${heroMedia}</div>`;
 
@@ -1600,8 +1607,11 @@ function renderMain(app) {
   wireMainSections(app);
   // 검색 카드 탭 (Stays · Tickets · Tours) — 기존 도메인 선택과 같은 동작
   app.querySelectorAll(".d-itab").forEach((b) => b.addEventListener("click", () => {
-    const sel = app.querySelector("#domainSel");
-    if (sel) { sel.value = b.dataset.dom; sel.dispatchEvent(new Event("change")); }
+    const v = b.dataset.dom; // 홈은 탭으로 상품을 고름 — Products 칸 없음 (PO 12-02 · 12-01 select 교체 때 탭이 안 바뀌던 문제 수정)
+    uiState.searchDomain = v === "ticket" ? "ticket" : v === "tour" ? "tour" : "acc";
+    uiState.calOpen = false; uiState.paxOpen = false; uiState.prodOpen = false;
+    document.documentElement.style.overflow = ""; document.body.classList.remove("d-ov-open");
+    renderMain(app);
   }));
 
   // 히어로 슬라이더 이벤트
@@ -1625,158 +1635,331 @@ function renderMain(app) {
 }
 
 /** 공용 리스팅 — 검색결과(mode="search") / 전체 둘러보기(mode="bridge") */
+/* ═══════════════════════════════════════════════════════════════════════
+ *  검색 결과 3종 (숙소 · 티켓 · 투어) — 디자인 3차 시안 화면 (PO 12-01)
+ *  · 기능·정책은 그대로: 필터 · 정렬 · 상품 단위 카드 · 가격 계산 · 예약 흐름 (프로토타입이 기준, 시안은 디자인 가이드)
+ *  · 바뀐 것(화면): 가로형 목록 카드 · PC 왼쪽 필터 사이드바(개수 표시) · 정렬 드롭다운 · 모바일 요약 바(위에 고정) + 위에서 내려오는 검색 수정 창
+ *  · PO 12-01 결정
+ *    - 매진 객실도 회색 카드로 맨 뒤 (라이브와 같게)
+ *    - 추가 요금 안내 = 기준 인원을 넘을 때만 (우리 기준 · 라이브는 항상 표시 → 개발사에 차이 전달)
+ *    - 가격 = 「210,230 KRW / 6 nights」 (객실 1개 기준 전체 박 합계 — 계산은 그대로)
+ *    - 숙소 = [Detail] 상세 팝업 + [Booking] 예약 · 상품명 = Detail 팝업 · 카드 빈 곳은 반응 없음 (PO 12-02 확정 · 버튼만)
+ *    - 티켓 · 투어 = 카드를 누르면 지금처럼 이동 (Detail 버튼 없음)
+ *    - 남은 객실 배지(3개 이하 · REC_LOW_STOCK_F) · 투어 카드 사진 · Resort map 팝업(우리 Resort Map 화면) · Show more 없음
+ *    - 모바일: 메뉴바는 스크롤하면 올라가고 검색 요약 바 + 필터 줄([Filters] · 정렬 · Resort map)이 위에 붙음 (PO 12-02) · 뒤로가기 줄 없음
+ *  · PO 12-02 피드백: 날짜 고를 때 목록 깜빡임 → 검색바만 다시 그림 · 카드 등장 효과는 새 검색 때만 · 제목 아래 설명 줄 삭제 · 「· n sold out」 삭제(개수엔 매진 포함)
+ *    매진 카드 = 「Sold out」 + [Change dates](날짜 달력 열림 · 검색바 강조) · PC 검색 띠 고정 · 왼쪽 필터 안 스크롤 · 사진 확대 시 옆 사진 비침 수정 · 환불 불가 강조
+ * ═══════════════════════════════════════════════════════════════════════ */
+const SR_IC = (n, cls) => `<img src="assets/d3/ic/${n}.png" alt="" class="${cls || "sr-ic"}">`;
+const SR_SEARCH_SVG = `<svg class="si" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>`;
+const SR_ARROW = `<svg class="si" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg>`;
+const SR_FILTER_SVG = `<svg class="si" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>`;
+const SR_SORT_SVG = `<svg class="si" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.5 10.5L5 13l2.5-2.5M11 13V3M8.5 5.5L11 3l2.5 2.5"/></svg>`;
+const SR_CHECK = `<svg class="si" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>`;
+const SR_MAP_SVG = `<svg class="si" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4l4-1.6 4.4 1.6 4-1.6v9.6l-4 1.6-4.4-1.6-4 1.6z"/><path d="M5.8 2.4v9.6M10.2 4v9.6"/></svg>`;
+/** 숫자 + 통화 + 단위 — 「320,000 KRW / 1 night」 · 최저가는 「6,100 ~ KRW / ticket」 (물결 = 최저가 · From 삭제 PO 12-02 3차) */
+const SR_WARN = `<svg class="si" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.8v3.6M8 11h.01"/></svg>`;
+function srAmtHtml(n, unit, from) {
+  const ko = uiState.lang === "ko";
+  const num = (Math.max(0, Number(n) || 0)).toLocaleString(ko ? "ko-KR" : "en-US");
+  return ko ? `<div class="lc-amt"><b>${num}</b>${from ? `<span class="tl">~</span>` : ""}<span class="cur">원</span>${unit ? `<span class="unit">/ ${escapeHtml(unit)}</span>` : ""}</div>`
+    : `<div class="lc-amt"><span class="cur">KRW</span><b>${num}</b>${from ? `<span class="tl">~</span>` : ""}${unit ? `<span class="unit">/ ${escapeHtml(unit)}</span>` : ""}</div>`; // 「KRW 250,000 ~ / 1 night」 (PO 12-02)
+}
+/** 사진 넘김 — 밀어서(모바일·태블릿) · 화살표(PC) · 점 */
+function lcPhotoHtml(imgs, badge) {
+  if (!imgs.length) return `<div class="lc-ph lc-noimg"><span>No Image</span>${badge || ""}</div>`;
+  const many = imgs.length > 1;
+  return `<div class="lc-ph"><div class="lc-track">${imgs.map((u) => `<span class="lc-sl"><img src="${escapeHtml(u)}" alt="" loading="lazy" draggable="false"></span>`).join("")}</div>
+    ${many ? `<button type="button" class="lc-arr prev" data-lc-step="-1" aria-label="Previous photo">${D_CHEV_L}</button><button type="button" class="lc-arr next" data-lc-step="1" aria-label="Next photo">${D_CHEV_R}</button><div class="lc-dots">${imgs.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}
+    ${badge || ""}</div>`;
+}
+/** 검색바만 다시 그림 — 날짜·인원·상품 칸을 바꿀 때 목록은 그대로 (PO 12-02 「날짜 고를 때 목록 깜빡임」) */
+function srBarSwap(app, makeHtml, wire) {
+  const sb = app.querySelector(".srx .sr-bar .sbar");
+  if (!sb) { render(); return; }
+  const w = document.createElement("div"); w.innerHTML = String(makeHtml()).trim();
+  sb.replaceWith(w.firstElementChild);
+  wire(app.querySelector(".srx .sr-bar"));
+  if (uiState.srEdit) document.documentElement.style.overflow = "hidden"; // 모바일 검색 수정 창이 열려 있으면 뒤 화면 고정 유지
+}
+/** 카드 등장 효과는 새 검색(조건이 바뀐 첫 화면)에서만 — 필터·정렬로 다시 그릴 때는 없음 */
+function srAnimOnce(key) { const on = uiState.srAnimKey !== key; uiState.srAnimKey = key; return on; }
+/** 모바일 요약 바 글자 2줄 */
+function srSumLines(kind, L) {
+  if (kind === "ticket") return [uiState.ticketUseDate ? fmtMD(uiState.ticketUseDate) : L("날짜 선택", "Select a date"), L("티켓", "Tickets")];
+  if (kind === "tour") return [uiState.tourSearchDate ? fmtMD(uiState.tourSearchDate) : L("날짜 선택", "Select a date"), tourL("투어", "Tours", "旅游")];
+  const s = uiState.search || {};
+  const r0 = (s.rooms && s.rooms[0]) || (normalizePax().rooms[0]);
+  return [s.ci && s.co ? `${fmtMD(s.ci)} – ${fmtMD(s.co)} · ${dNightsTxt(dNights(s.ci, s.co), L)}` : L("날짜 선택", "Select dates"), dGuestText(r0, L)];
+}
+/** 검색 띠(PC·태블릿 그대로 · 모바일은 요약 바 → 위에서 내려오는 수정 창) */
+function srTopHtml(kind, bar, L) {
+  const s = srSumLines(kind, L);
+  return `<div class="sr-sumw"><button type="button" class="sr-sum" id="srSum"><span class="sr-sum-ic">${SR_SEARCH_SVG}</span><span class="sr-sum-t"><b>${escapeHtml(s[0])}</b><small>${escapeHtml(s[1])}</small></span>${D_CHEV_D(16)}</button></div>
+    <div class="sr-top${uiState.srEdit ? " edit" : ""}">
+      ${uiState.srEdit ? `<div class="sr-edim" data-sr-edit-close></div>` : ""}
+      <div class="sr-bar"><div class="sr-edit-h"><h2>${escapeHtml(L("검색 조건 바꾸기", "Edit search"))}</h2><button type="button" class="ov-close" data-sr-edit-close aria-label="Close">${D_CLOSE}</button></div>${bar}</div>
+    </div>`;
+}
+/** 필터 묶음 — groups: [{ key, title, type: "radio"|"check", all, opts: [{ v, label, n }], sel }] */
+function srGroupsHtml(groups, L) {
+  return groups.map((g) => {
+    const row = (type, attrs, checked, label, n, off) => `<label class="sr-opt${off ? " off" : ""}"><input type="${type}" class="sr-in" ${attrs} ${checked ? "checked" : ""} ${off && !checked ? "disabled" : ""}><span class="sr-box${type === "radio" ? " rd" : ""}"></span><span class="sr-ol">${escapeHtml(label)}</span>${n != null ? `<span class="sr-on">${n}</span>` : ""}</label>`;
+    const body = g.type === "radio"
+      ? g.opts.map((o) => row("radio", `name="srg-${g.key}" data-fg="${g.key}" data-v="${escapeHtml(o.v)}"`, g.sel === o.v, o.label, o.n, o.n === 0)).join("")
+      : (g.all ? row("checkbox", `data-fg="${g.key}" data-all="1"`, !g.sel.length, L("전체", "All"), null, false) : "")
+        + g.opts.map((o) => row("checkbox", `data-fg="${g.key}" data-v="${escapeHtml(o.v)}"`, g.sel.includes(o.v), o.label, o.n, o.n === 0)).join("");
+    return `<div class="sr-fg"><div class="sr-fg-t">${escapeHtml(g.title)}</div>${body}</div>`;
+  }).join("");
+}
+/** 결과 머리 + 필터(PC 사이드바 · 1023 이하 바텀시트) + 정렬 + 지도 */
+function srLayoutHtml(o) {
+  const { L, groups, sortOpts, sortSel, count, cards, showMap, active, showN, empty } = o;
+  const cg = groups.find((g) => g.key === o.chipKey); // 칩 = 숙소명(Property) · 티켓·투어 카테고리 (PO 12-02 3차)
+  const chips = cg ? `<span class="sr-vd"></span><div class="sr-chips"><button type="button" class="sr-chip" data-sr-chip="" aria-pressed="${!cg.sel.length}">${escapeHtml(L("전체", "All"))}</button>${cg.opts.map((x) => `<button type="button" class="sr-chip" data-sr-chip="${escapeHtml(x.v)}" aria-pressed="${cg.sel.includes(x.v)}" ${x.n === 0 && !cg.sel.includes(x.v) ? "disabled" : ""}>${escapeHtml(x.label)}</button>`).join("")}</div>` : "";
+  const sortLabel = (sortOpts.find((x) => x.v === sortSel) || sortOpts[0]).label;
+  const sortDd = uiState.srSortOpen ? `<div class="sr-catch" data-sr-sort-close></div><div class="sr-sdd" role="listbox">${sortOpts.map((x) => `<button type="button" class="sr-srow" data-sort="${x.v}" aria-selected="${x.v === sortSel}"><span>${escapeHtml(x.label)}</span>${x.v === sortSel ? SR_CHECK : ""}</button>`).join("")}</div>` : "";
+  const mapCard = showMap ? `<button type="button" class="sr-mapc" data-sr-map><img src="assets/d3/resort-map.jpg" alt=""><span class="sr-mapc-b">${SR_MAP_SVG}${escapeHtml(L("리조트 지도", "Resort map"))}</span></button>` : "";
+  const side = `<aside class="sr-side">${mapCard}<div class="sr-fbox">${srGroupsHtml(groups, L)}<div class="sr-freset"><button type="button" class="btn-ghost-d" data-sr-reset ${active ? "" : "disabled"}>${escapeHtml(L("필터 초기화", "Reset filters"))}</button></div></div></aside>`;
+  const sheet = uiState.srSheet === "filter" ? `<div class="d-ov-dim open sr-sdim" data-sr-sheet-close></div><div class="sheet sh-filter open" role="dialog" aria-label="Filters"><div class="sh-handle"><i></i></div>
+      <div class="ov-head"><h2>${escapeHtml(L("필터", "Filters"))}</h2><button type="button" class="ov-close" data-sr-sheet-close aria-label="Close">${D_CLOSE}</button></div>
+      <div class="sh-body">${srGroupsHtml([{ key: "__sort", title: L("정렬", "Sort by"), type: "radio", opts: sortOpts.map((x) => ({ v: x.v, label: x.label })), sel: sortSel }].concat(groups), L)}</div>
+      <div class="sh-foot sr-ffoot"><button type="button" class="btn-ghost-d" data-sr-reset>${escapeHtml(L("초기화", "Reset"))}</button><button type="button" class="d-btn-primary btn-l" data-sr-sheet-close>${escapeHtml(showN)}</button></div></div>` : "";
+  const map = uiState.srMap ? `<div class="d-ov-dim open sr-mdim" data-sr-map-close></div><div class="sr-mpop" role="dialog" aria-label="Resort map"><div class="ov-head"><h2>${escapeHtml(L("리조트 지도", "Resort map"))}</h2><button type="button" class="ov-close" data-sr-map-close aria-label="Close">${D_CLOSE}</button></div><iframe class="sr-mframe" src="${infoPageUrl("resort-map")}?embed=1&lang=${uiState.lang === "zh" && localStorage.getItem("high1_front_lang_opt") === "zht" ? "zht" : uiState.lang}&v=${INFO_FRAME_VER}" title="Resort map"></iframe></div>` : "";
+  const sortSheet = uiState.srSheet === "sort" ? `<div class="d-ov-dim open sr-sdim" data-sr-sheet-close></div><div class="sheet sh-sort open" role="dialog" aria-label="Sort by"><div class="sh-handle"><i></i></div>
+      <div class="ov-head"><h2>${escapeHtml(L("정렬", "Sort by"))}</h2><button type="button" class="ov-close" data-sr-sheet-close aria-label="Close">${D_CLOSE}</button></div>
+      <div class="sh-body">${sortOpts.map((x) => `<button type="button" class="sr-srow" data-sort="${x.v}" aria-selected="${x.v === sortSel}"><span>${escapeHtml(x.label)}</span>${x.v === sortSel ? SR_CHECK : ""}</button>`).join("")}</div></div>` : "";
+  return `<div class="sr-lay">${side}
+      <div class="sr-res">
+        <div class="sr-tools">
+          <button type="button" class="sr-pill sr-fbtn" data-sr-filter>${SR_FILTER_SVG}<span>${escapeHtml(L("필터", "Filters"))}</span>${active ? `<i class="sr-badge">${active}</i>` : ""}</button>${chips}
+        </div>
+        <div class="sr-rhead"><div class="sr-cnt">${count}</div>${showMap ? `<button type="button" class="sr-pill sr-mapbtn" data-sr-map>${SR_MAP_SVG}<span>${escapeHtml(L("리조트 지도", "Resort map"))}</span></button>` : ""}
+          <div class="sr-sortw"><button type="button" class="sr-pill" data-sr-sort aria-expanded="${!!uiState.srSortOpen}">${SR_SORT_SVG}<span>${escapeHtml(sortLabel)}</span>${D_CHEV_D(16)}</button>${sortDd}</div>
+        </div>
+        <div class="sr-list${o.anim ? " sr-anim" : ""}">${cards || empty}</div>
+      </div>
+    </div>${sheet}${sortSheet}${map}`;
+}
+/** 공통 연결 — 요약 바 · 수정 창 · 정렬 · 필터 시트 · 지도 · 사진 넘김 */
+function srWire(app, o) {
+  const { rerender, onGroup, onSort, onReset } = o; // o.chipKey = 필터 줄 칩 묶음
+  const scrollLock = () => { const on = !!(uiState.srEdit || uiState.srSheet || uiState.srMap || (!isWebW() && (uiState.calOpen || uiState.paxOpen || uiState.prodOpen))); document.documentElement.style.overflow = on ? "hidden" : ""; };
+  document.body.classList.add("sr-page");
+  scrollLock();
+  app.querySelector("#srSum")?.addEventListener("click", () => { uiState.srEdit = true; rerender(); });
+  app.querySelectorAll("[data-sr-edit-close]").forEach((b) => b.addEventListener("click", () => { uiState.srEdit = false; uiState.calOpen = false; uiState.paxOpen = false; uiState.prodOpen = false; document.body.classList.remove("d-ov-open"); rerender(); }));
+  app.querySelector("[data-sr-sort]")?.addEventListener("click", () => { uiState.srSortOpen = !uiState.srSortOpen; rerender(); });
+  app.querySelector("[data-sr-sort-close]")?.addEventListener("click", () => { uiState.srSortOpen = false; rerender(); });
+  app.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => { uiState.srSortOpen = false; uiState.srSheet = null; onSort(b.dataset.sort); rerender(); }));
+  app.querySelector("[data-sr-sortsheet]")?.addEventListener("click", () => { uiState.srSheet = "sort"; rerender(); });
+  app.querySelector("[data-sr-filter]")?.addEventListener("click", () => { uiState.srSheet = "filter"; rerender(); });
+  app.querySelectorAll("[data-sr-sheet-close]").forEach((b) => b.addEventListener("click", () => { uiState.srSheet = null; rerender(); if (b.classList.contains("d-btn-primary")) app.querySelector(".sr-res")?.scrollIntoView({ block: "start" }); }));
+  app.querySelectorAll("[data-sr-reset]").forEach((b) => b.addEventListener("click", () => { onReset(); rerender(); }));
+  app.querySelectorAll("[data-sr-map]").forEach((b) => b.addEventListener("click", () => { uiState.srMap = true; rerender(); }));
+  // 필터 줄 칩 — [All] = 선택 모두 풀기 · 나머지는 여러 개 선택 (필터 시트와 같은 값)
+  app.querySelectorAll("[data-sr-chip]").forEach((b) => b.addEventListener("click", () => {
+    const v = b.dataset.srChip, sc = app.querySelector(".sr-chips"), x = sc ? sc.scrollLeft : 0;
+    onGroup(o.chipKey, v || null, b.getAttribute("aria-pressed") !== "true");
+    rerender();
+    const sc2 = document.querySelector(".sr-chips"); if (sc2) sc2.scrollLeft = x; // 칩 줄 가로 위치 유지
+  }));
+  app.querySelectorAll("[data-sr-map-close]").forEach((b) => b.addEventListener("click", () => { uiState.srMap = false; rerender(); }));
+  app.querySelector("#srSignIn")?.addEventListener("click", (e) => { e.preventDefault(); requireLogin(location.hash); });
+  app.querySelectorAll(".sr-in").forEach((el) => el.addEventListener("change", () => {
+    const key = el.dataset.fg;
+    if (key === "__sort") onSort(el.dataset.v);
+    else onGroup(key, el.dataset.all ? null : el.dataset.v, el.checked);
+    const sb = app.querySelector(".sh-filter .sh-body"), keep = sb ? sb.scrollTop : 0;
+    rerender();
+    const sb2 = app.querySelector(".sh-filter .sh-body"); if (sb2) sb2.scrollTop = keep; // 시트 스크롤 위치 유지
+  }));
+  // PC: 고정된 검색 띠 높이 → 왼쪽 필터 위치·높이 (12-02)
+  const top = app.querySelector(".srx .sr-top"), srx = app.querySelector(".srx");
+  if (top && srx && isWebW()) srx.style.setProperty("--sr-toph", top.offsetHeight + "px");
+  // 모바일: 필터 줄이 위에 붙으면 흰 바탕 (디자인 11-5)
+  if (!window.__srStuck) { window.__srStuck = true; window.addEventListener("scroll", () => { const t = document.querySelector(".sr-tools"); if (!t) return; const st = parseFloat(getComputedStyle(t).top) || 0; t.classList.toggle("stuck", getComputedStyle(t).position === "sticky" && t.getBoundingClientRect().top <= st + 1); }, { passive: true }); }
+  // 사진 넘김
+  app.querySelectorAll(".lc-ph").forEach((ph) => {
+    const tr = ph.querySelector(".lc-track"); if (!tr) return;
+    const dots = [...ph.querySelectorAll(".lc-dots i")];
+    tr.addEventListener("scroll", () => { const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth)); dots.forEach((d, k) => d.classList.toggle("on", k === i)); }, { passive: true });
+    ph.querySelectorAll("[data-lc-step]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const n = tr.children.length, i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth));
+      tr.scrollTo({ left: (((i + Number(b.dataset.lcStep)) % n + n) % n) * tr.clientWidth, behavior: "smooth" });
+    }));
+  });
+}
+/** 검색 결과 쪽 머리 (제목 · 요약 · 회원가 안내) */
+function srHeadHtml(title, sub, L, band) {
+  const bandHtml = band && !currentUser() ? `<div class="sr-band">${SR_IC("fill_member", "sr-band-ic")}<span>${escapeHtml(L("로그인 회원은 회원 전용가로 예약할 수 있습니다.", "Signed-in members get member-only rates."))} <a href="#/login" id="srSignIn">${escapeHtml(L("로그인", "Sign in"))}</a></span></div>` : ""; // 로그인하면 띠 없음 (PO 12-02 3차)
+  return `<div class="sr-head${bandHtml ? "" : " empty"}"><h1 class="sr-h1 sr-vh">${escapeHtml(title)}</h1>${sub ? `<p class="sr-subt">${escapeHtml(sub)}</p>` : ""}${bandHtml}</div>`;
+}
+/** 남은 객실 = 숙박 날짜 중 가장 적은 잔여 재고 (객실 재고 avlb_cnt) */
+function srStayLeftF(room, ci, co) {
+  const nights = stayNightsYmd(ci, co); if (!nights.length) return null;
+  const byDate = new Map((Array.isArray(room.inventory) ? room.inventory : []).map((r) => [String(r.date || "").trim(), r]));
+  let min = null;
+  for (const d of nights) { const r = byDate.get(d); if (!r) return null; const st = parseInt(String(r.avlb_cnt != null ? r.avlb_cnt : r.stock).replace(/\D/g, ""), 10) || 0; min = min == null ? st : Math.min(min, st); }
+  return min;
+}
+/** 숙소 목록 카드 (가로형) — 내용은 기존 productCardHtml과 같은 항목 */
+function srStayCardHtml(r, maps, bedById, L, ci, co) {
+  const { place, room, product, sold } = r;
+  const lang = uiState.lang;
+  const nl = (obj, base) => (obj ? ((lang === "zh" && obj[base + "_zh"]) || obj[base + "_en"] || obj[base] || "") : "");
+  const ev = r.ev || evaluateProductForStay(product, ci, co);
+  const nights = dNights(ci, co);
+  const pkgOpts = isPkgProduct(product) ? pkgOptionsF(product, ci, co) : null;
+  const imgs = cardImagesF(product, room).map((m) => m && m.data_url).filter(Boolean);
+  const left = sold ? null : srStayLeftF(room, ci, co);
+  const badge = sold ? `<span class="lc-badge mute">${escapeHtml(L("매진", "Sold Out"))}</span>`
+    : left != null && left > 0 && left <= REC_LOW_STOCK_F ? `<span class="lc-badge">${escapeHtml(left === 1 ? L("1실 남음", "Only 1 room left") : L(`${left}실 남음`, `Only ${left} rooms left`))}</span>` : "";
+  const reqMax = paxTotals(uiState.search || {}).maxRoom;
+  const overStd = reqMax > 0 && room.standard_occupancy != null && reqMax > Number(room.standard_occupancy);
+  const amen = (Array.isArray(room.featured_facility_ids) ? room.featured_facility_ids : []).map((id) => maps.facById.get(id)).filter(Boolean).map((f) => localizeFacilityName(f)).join(" · ");
+  const Lp = (ko, en) => (lang === "en" ? en : ko);
+  const pkgLine = !pkgOpts ? "" : `<div class="lc-line">${SR_IC("fillgray_ticket")}<span>${escapeHtml(pkgOpts.length <= 1 ? (pkgOpts[0] ? pkgOptNameF(pkgOpts[0], Lp) : "") : Lp(`티켓 ${pkgOpts.length}종 중 선택`, `Choose from ${pkgOpts.length} tickets`))}</span></div>`;
+  const cxl = !sold && ev.cancelLine ? `<div class="lc-cxl ${ev.cancelFree ? "ok" : "no"}">${ev.cancelFree ? SR_CHECK : SR_WARN}<span>${escapeHtml(ev.cancelLine)}</span></div>` : "";
+  const stateLbl = { sale_out: t("saleClosed"), no_inv: t("noInv"), closed: t("closed"), cutoff: t("cutoff"), soldout: t("soldout"), bad_dates: t("badDates") }[ev.state] || t("soldout");
+  const priceCol = sold
+    ? `<div class="lc-pr"><p class="lc-na" title="${escapeHtml(stateLbl)}">${escapeHtml(L("매진", "Sold out"))}</p><div class="lc-btns"><button type="button" class="d-btn-outline lc-cta" data-sr-chgdate>${escapeHtml(L("날짜 바꾸기", "Change dates"))}</button></div></div>`
+    : `<div class="lc-pr"><div class="lc-pk">${escapeHtml(t("memberRate"))}</div>${srAmtHtml(r.price, dNightsTxt(nights, L), !!pkgOpts)}
+        <div class="lc-btns lc-one"><button type="button" class="d-btn-primary lc-cta js-book" data-product-id="${escapeHtml(product.id)}">${escapeHtml(L("예약하기", "Booking"))}${SR_ARROW}</button></div></div>`; // 패키지 = [Booking]만 — 티켓을 고르기 전이면 상세 팝업이 열림(기존 동작) · PO 12-02
+  return `<article class="lc${sold ? " sold" : ""}" id="pcard-${escapeHtml(product.id)}">
+    ${lcPhotoHtml(imgs, badge)}
+    <div class="lc-body lc-rd" data-rd="${escapeHtml(product.id)}">
+      <div class="lc-kick"><span>${escapeHtml(nl(place, "place_name") || place.place_name || "-")}</span>${pkgOpts ? `<span class="lc-tag">${escapeHtml(Lp("패키지", "Package"))}</span>` : ""}</div>
+      <div class="lc-subn">${escapeHtml(nl(room, "room_name") || room.rm_typ_cd || "")}</div>
+      <h3 class="lc-t"><button type="button" class="lc-tbtn js-open-rd" data-product-id="${escapeHtml(product.id)}">${escapeHtml(nl(product, "name") || "-")}</button></h3>
+      <div class="lc-specs"><span>${SR_IC("fillgray_bed")}${escapeHtml(bedLine(room, bedById))}</span>${room.room_size_sqm ? `<span>${SR_IC("fillgray_area")}${escapeHtml(String(room.room_size_sqm))} m²</span>` : ""}<span>${SR_IC("fillgray_users")}${escapeHtml(L("기준", "Base"))} ${escapeHtml(String(room.standard_occupancy ?? "-"))} / ${escapeHtml(L("최대", "Max"))} ${escapeHtml(String(room.max_occupancy ?? "-"))}</span></div>
+      ${amen ? `<div class="lc-amen">${SR_IC("fillgray_hotel")}<span>${escapeHtml(amen)}</span></div>` : ""}
+      ${pkgLine}
+      ${overStd && !sold ? `<div class="lc-warn">${SR_IC("fillgray_info")}<span>${escapeHtml(lang === "en" ? "Additional per-person charges may apply." : "인원추가요금이 발생할 수 있습니다.")}</span></div>` : ""}
+      ${cxl}
+    </div>
+    ${priceCol}
+  </article>`;
+}
+
 function renderListing(app, mode) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko || "" : ko || en || "");
   const today = todayKstYmd();
   const minYmd = today;
   const pax = normalizePax();
   if (!uiState.searchDraft) uiState.searchDraft = { ci: addCalendarDaysYmd(today, 7) || today, co: "" };
-  if (mode === "bridge" && !uiState.searchDraft.co) uiState.searchDraft.co = addCalendarDaysYmd(uiState.searchDraft.ci, 1) || uiState.searchDraft.ci;
-
-  const fKey = mode === "bridge" ? "bridgeFilter" : "searchFilter";
-  if (!uiState[fKey]) uiState[fKey] = { order: "low", places: [], roomTypes: [], ptype: "" };
-  const f = uiState[fKey];
-
+  const f = uiState.searchFilter || (uiState.searchFilter = { order: "low", places: [], roomTypes: [], ptype: "" });
   const rerender = () => renderListing(app, mode);
   const doSearch = () => {
     commitSearch(pax, uiState.searchDraft);
-    uiState.calOpen = false; uiState.paxOpen = false;
+    uiState.calOpen = false; uiState.paxOpen = false; uiState.srEdit = false;
     showLoadingOverlay(L("검색 중…", "Searching…"));
     setTimeout(() => { hideLoadingOverlay(); renderListing(app, mode); }, 2000);
   };
-  const topBar = `<div style="padding:20px 24px 0">${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0 auto")}</div>`;
-  const wireTop = () => wireSearchBar(app, { pax, draft: uiState.searchDraft, minYmd, L, rerender, onSearch: doSearch });
+  const bar = renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0");
+  const barRe = () => srBarSwap(app, () => renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0"), (scope) => wireSearchBar(scope, { pax, draft: uiState.searchDraft, minYmd, L, rerender: barRe, onSearch: doSearch }));
+  const wireTop = () => wireSearchBar(app, { pax, draft: uiState.searchDraft, minYmd, L, rerender: barRe, onSearch: doSearch });
 
-  // 조회 기준 (uiState.search). 브릿지는 검색 전이면 기본 조건으로 자동 조회
   const isValid = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x.ci || "") && /^\d{4}-\d{2}-\d{2}$/.test(x.co || "") && (x.ci || "") < (x.co || "");
-  let s = uiState.search || {};
-  if (mode === "bridge" && !isValid(s)) { commitSearch(pax, uiState.searchDraft); s = uiState.search; }
+  const s = uiState.search || {};
   const ci = s.ci || "", co = s.co || "";
   const reqMax = paxTotals(s).maxRoom;
-
   if (!isValid(s)) {
-    app.innerHTML = topBar + `<div style="max-width:1100px;margin:40px auto;padding:0 24px"><p style="color:#888">${L("검색 조건을 선택하고 검색을 눌러 주세요.", "Set your search and press Search.")}</p></div>`;
-    wireTop();
+    app.innerHTML = `<div class="srx">${srTopHtml("stay", bar, L)}<div class="sr-main"><div class="sr-in-w"><p class="sr-empty-t">${escapeHtml(L("검색 조건을 선택하고 검색을 눌러 주세요.", "Set your search and press Search."))}</p></div></div></div>`;
+    wireTop(); srWire(app, { rerender, onGroup() {}, onSort() {}, onReset() {} });
     return;
   }
 
-  // 대상: 노출 숙소의 노출 객실 → 예약가능(ok) 상품 중 최저가
+  // 대상: 노출 숙소의 노출 객실 → 예약 가능 상품(룸온리·패키지 각 최저가) / 예약 가능 상품이 없는 객실은 매진 카드 1장 (PO 12-01 라이브와 같게)
   const allPlaces = loadJson(STORAGE_PLACES, []);
   const placeById = new Map(allPlaces.map((p) => [p.id, p]));
   const allRooms = loadJson(STORAGE_ROOMS, []);
   const allProducts = loadJson(STORAGE_PRODUCTS, []);
   const roomTypes = loadJson(STORAGE_ROOM_TYPES, []);
-  const roomTypeName = new Map(roomTypes.map((rt) => [rt.id, rt.name]));
-
+  const roomTypeName = new Map(roomTypes.map((rt) => [rt.id, localizeField(rt, "name") || rt.name]));
   const results = [];
   for (const room of allRooms) {
     if (room.visibility === "HIDE") continue;
     const pl = placeById.get(room.place_id);
     if (!pl || pl.visibility === "HIDE") continue;
-    // 수용 필터: 요청 객실 중 최대 인원이 객실 최대 인원 초과 시 제외
-    if (reqMax > 0 && room.max_occupancy != null && reqMax > Number(room.max_occupancy)) continue;
+    if (reqMax > 0 && room.max_occupancy != null && reqMax > Number(room.max_occupancy)) continue; // 수용 인원 초과 = 제외(기존)
     const products = allProducts.filter((p) => p.room_id === room.id && p.visibility !== "N");
-    roomBestProductsF(products, ci, co).forEach((b) => results.push({ room, place: pl, product: b.product, price: b.price, ptype: b.ptype }));
+    if (!products.length) continue;
+    const best = roomBestProductsF(products, ci, co);
+    if (best.length) best.forEach((b) => results.push({ room, place: pl, product: b.product, price: b.price, ptype: b.ptype, ev: b.ev, sold: false }));
+    else {
+      const p0 = products.find((p) => !isPkgProduct(p)) || products[0];
+      results.push({ room, place: pl, product: p0, price: 0, ptype: isPkgProduct(p0) ? "PACKAGE" : "ROOM_ONLY", ev: evaluateProductForStay(p0, ci, co), sold: true });
+    }
   }
-
-  const placeOptions = [...new Map(results.map((r) => [r.place.id, r.place])).values()];
-  const typeOptions = [...new Set(results.map((r) => r.room.room_type_id).filter(Boolean))];
-
-  let filtered = results.filter((r) => {
-    if (f.ptype && r.ptype !== f.ptype) return false;
-    if (f.places.length && !f.places.includes(r.place.id)) return false;
-    if (f.roomTypes.length && !f.roomTypes.includes(r.room.room_type_id)) return false;
-    return true;
-  });
-  filtered.sort((a, b) => (f.order === "high" ? b.price - a.price : a.price - b.price));
-
-  // 좌측 필터 — search: 정렬+숙소+룸타입 / bridge: 룸타입만
-  const orderPanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("정렬", "Order")}</div>
-      ${[["low", L("낮은 가격순", "Low cost")], ["high", L("높은 가격순", "High cost")]]
-        .map(([v, lb]) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="radio" name="ordf" class="sf-order" value="${v}" ${f.order === v ? "checked" : ""}>${lb}</label>`)
-        .join("")}
-    </div>`;
-  const placePanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("숙소", "Place")}</div>
-      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="sf-place-all" ${f.places.length === 0 ? "checked" : ""}>${L("전체", "All")}</label>
-      ${placeOptions
-        .map((p) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="sf-place" value="${escapeHtml(p.id)}" ${f.places.includes(p.id) ? "checked" : ""}>${escapeHtml(localizeField(p, "place_name") || p.place_name || "")}</label>`)
-        .join("")}
-    </div>`;
-  const typePanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("룸타입", "Room Type")}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">
-        <button class="sf-type-all" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${f.roomTypes.length === 0 ? "#161b25" : "#f0f0ec"};color:${f.roomTypes.length === 0 ? "#fff" : "#555"}">${L("전체", "All")}</button>
-        ${typeOptions
-          .map((tid) => { const on = f.roomTypes.includes(tid); return `<button class="sf-type" data-id="${escapeHtml(tid)}" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${on ? "#161b25" : "#f0f0ec"};color:${on ? "#fff" : "#555"}">${escapeHtml(roomTypeName.get(tid) || tid)}</button>`; })
-          .join("")}
-      </div>
-    </div>`;
-  const resetBtn = `<button id="sfReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button>`;
-  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${mode === "search" ? orderPanel + ptypePanelF(f.ptype, "sf-ptype", L) + placePanel : ptypePanelF(f.ptype, "sf-ptype", L)}${typePanel}${resetBtn}</div></aside>`;
-
-  // 결과 카드 — canonical 카드(productCardHtml)
-  const maps = facilityMaps();
-  const bedById = loadBedMap();
-  const listHtml = filtered.length
-    ? filtered.map((r) => productCardHtml(r.place, r.room, r.product, maps, bedById)).join("")
-    : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${L("조건에 맞는 예약 가능한 객실이 없습니다.", "No available rooms match your search.")}</div>`;
-
-  const title = mode === "bridge" ? L("전체 숙소", "Stays") : L("검색 결과", "Search Result");
-  app.innerHTML = topBar + `
-    <div style="max-width:1100px;margin:24px auto 60px;padding:0 24px">
-      <h1 style="font-size:22px;font-weight:800;color:#161b25;margin:0 0 4px">${escapeHtml(title)}</h1>
-      <p style="font-size:12.5px;color:#743ba3;margin:0 0 20px">${L("로그인 회원은 회원 전용가로 예약할 수 있습니다.", "Signed-in members get member-only rates.")}</p>
-      <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start">
-        ${filterPanel}
-        <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
-          <div style="font-size:13px;color:#888">${L("총", "Total")} ${filtered.length}${L("건", "")}</div>
-          ${listHtml}
-        </div>
-      </div>
-    </div>`;
-
-  // 이벤트
+  const pass = (r, skip) => (skip === "ptype" || !f.ptype || r.ptype === f.ptype) && (skip === "places" || !f.places.length || f.places.includes(r.place.id)) && (skip === "roomTypes" || !f.roomTypes.length || f.roomTypes.includes(r.room.room_type_id));
+  const filtered = results.filter((r) => pass(r));
+  const avail = filtered.filter((r) => !r.sold).sort((a, b) => (f.order === "high" ? b.price - a.price : a.price - b.price));
+  const soldL = filtered.filter((r) => r.sold);
+  const cnt = (skip, fn) => results.filter((r) => pass(r, skip) && fn(r)).length;
+  const placeOpts = [...new Map(results.map((r) => [r.place.id, r.place])).values()].map((p) => ({ v: p.id, label: localizeField(p, "place_name") || p.place_name || "", n: cnt("places", (r) => r.place.id === p.id) }));
+  const typeOpts = [...new Set(results.map((r) => r.room.room_type_id).filter(Boolean))].map((tid) => ({ v: tid, label: roomTypeName.get(tid) || tid, n: cnt("roomTypes", (r) => r.room.room_type_id === tid) }));
+  const groups = [
+    { key: "ptype", title: L("상품 유형", "Product type"), type: "radio", sel: f.ptype || "", opts: [["", L("전체", "All")], ["ROOM_ONLY", L("룸온리", "Room only")], ["PACKAGE", L("패키지", "Package")]].map(([v, lb]) => ({ v, label: lb, n: cnt("ptype", (r) => !v || r.ptype === v) })) },
+    { key: "places", title: L("숙소", "Property"), type: "check", all: true, sel: f.places, opts: placeOpts },
+    { key: "roomTypes", title: L("객실 유형", "Room type"), type: "check", all: true, sel: f.roomTypes, opts: typeOpts },
+  ];
+  const active = (f.ptype ? 1 : 0) + f.places.length + f.roomTypes.length;
+  const maps = facilityMaps(); const bedById = loadBedMap();
+  const cards = avail.concat(soldL).map((r) => srStayCardHtml(r, maps, bedById, L, ci, co)).join("");
+  const nn = dNights(ci, co); const r0 = (s.rooms && s.rooms[0]) || pax.rooms[0];
+  const count = `<b>${escapeHtml(L(`객실 ${avail.length + soldL.length}개`, `${avail.length + soldL.length} stays`))}</b>`; // 매진 포함 개수 · 「n sold out」 표시 없음 (PO 12-02)
+  app.innerHTML = `<div class="srx">${srTopHtml("stay", bar, L)}
+    <div class="sr-main"><div class="sr-in-w">
+      ${srHeadHtml(L("하이원 리조트 숙소", "Stays at High1 Resort"), "", L, true)}
+      ${srLayoutHtml({ L, anim: srAnimOnce(`stay|${ci}|${co}|${JSON.stringify(s.rooms || [])}`), groups, sortOpts: [{ v: "low", label: L("낮은 가격순", "Price: low to high") }, { v: "high", label: L("높은 가격순", "Price: high to low") }], sortSel: f.order, count, cards, showMap: true, active, chipKey: "places",
+        showN: L(`${avail.length + soldL.length}개 보기`, `Show ${avail.length + soldL.length} stays`),
+        empty: `<div class="sr-empty">${SR_IC("fillgray_info", "sr-empty-ic")}<h3>${escapeHtml(L("조건에 맞는 객실이 없습니다", "No stays match your filters"))}</h3><p>${escapeHtml(L("숙소나 객실 유형 조건을 줄여 보세요.", "Try removing a property or room type."))}</p><button type="button" class="d-btn-outline" data-sr-reset>${escapeHtml(L("필터 초기화", "Reset filters"))}</button></div>` })}
+    </div></div></div>`;
   wireTop();
-  app.querySelectorAll(".sf-order").forEach((el) => el.addEventListener("change", () => { f.order = el.value; rerender(); }));
-  app.querySelectorAll(".sf-ptype").forEach((el) => el.addEventListener("change", () => { f.ptype = el.value; rerender(); }));
-  app.querySelector(".sf-place-all")?.addEventListener("change", () => { f.places = []; rerender(); });
-  app.querySelectorAll(".sf-place").forEach((el) => el.addEventListener("change", () => {
-    const id = el.value;
-    if (el.checked) f.places = [...f.places, id];
-    else f.places = f.places.filter((x) => x !== id);
-    rerender();
+  srWire(app, {
+    chipKey: "places",
+    rerender,
+    onSort: (v) => { f.order = v === "high" ? "high" : "low"; },
+    onReset: () => { uiState.searchFilter = { order: f.order, places: [], roomTypes: [], ptype: "" }; },
+    onGroup: (key, v, on) => {
+      if (key === "ptype") { f.ptype = v || ""; return; }
+      if (v == null) { f[key] = []; return; }
+      f[key] = on ? [...new Set([...f[key], v])] : f[key].filter((x) => x !== v);
+    },
+  });
+  app.querySelectorAll(".js-open-rd").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openRoomDetail(b.getAttribute("data-product-id")); }));
+  app.querySelectorAll(".lc-rd[data-rd]").forEach((b) => b.addEventListener("click", (e) => { if (e.target.closest("button, a, input")) return; openRoomDetail(b.dataset.rd); })); // 정보 영역 = 상세 창 (PO 12-02)
+  app.querySelectorAll(".js-book").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); startBooking(b.getAttribute("data-product-id"), { loading: true }); }));
+  // 매진 카드 [Change dates] — 날짜 달력 열기 + 검색바 강조 (PO 12-02) · 모바일은 검색 수정 창 위로
+  app.querySelectorAll("[data-sr-chgdate]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation(); // 화면 바깥 클릭 닫기 처리가 방금 연 달력을 닫지 않게
+    const d = uiState.searchDraft;
+    uiState.calOpen = true; uiState.paxOpen = false; uiState.prodOpen = false; uiState.calTmp = { ci: d.ci || "", co: d.co || "" }; uiState.calMonth = calFirstOfMonth(d.ci || minYmd);
+    if (!isWebW()) { document.documentElement.style.overflow = "hidden"; document.body.classList.add("d-ov-open"); }
+    if (window.matchMedia("(max-width: 767px)").matches) { uiState.srEdit = true; rerender(); }
+    else { if (window.matchMedia("(max-width: 1023px)").matches) window.scrollTo({ top: 0, behavior: "smooth" }); barRe(); }
+    const sb = app.querySelector(".srx .sr-bar .sbar"); if (sb) { sb.classList.add("sr-hl"); setTimeout(() => sb.classList.remove("sr-hl"), 1600); }
   }));
-  app.querySelector(".sf-type-all")?.addEventListener("click", () => { f.roomTypes = []; rerender(); });
-  app.querySelectorAll(".sf-type").forEach((el) => el.addEventListener("click", () => {
-    const id = el.dataset.id;
-    if (f.roomTypes.includes(id)) f.roomTypes = f.roomTypes.filter((x) => x !== id);
-    else f.roomTypes = [...f.roomTypes, id];
-    rerender();
-  }));
-  app.querySelector("#sfReset")?.addEventListener("click", () => { uiState[fKey] = { order: "low", places: [], roomTypes: [], ptype: "" }; rerender(); });
-  // canonical 카드 이벤트: 상세보기 + 이미지 이전/다음
-  app.querySelectorAll(".js-open-rd").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); openRoomDetail(btn.getAttribute("data-product-id")); }));
-  app.querySelectorAll(".js-book-card").forEach((card) => card.addEventListener("click", () => startBooking(card.getAttribute("data-product-id"), { loading: true })));
-  const cardImgStep = (id, delta) => {
-    const products = loadJson(STORAGE_PRODUCTS, []); const rooms = loadJson(STORAGE_ROOMS, []);
-    const pr = products.find((x) => x.id === id); const room = rooms.find((r) => r.id === pr?.room_id);
-    const n = cardImagesF(pr, room).length; if (!n) return;
-    uiState.cardImgIdx[id] = ((uiState.cardImgIdx[id] || 0) + delta + n) % n; rerender();
-  };
-  app.querySelectorAll("[data-pc-prev]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); cardImgStep(btn.getAttribute("data-pc-prev"), -1); }));
-  app.querySelectorAll("[data-pc-next]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); cardImgStep(btn.getAttribute("data-pc-next"), 1); }));
 }
 
 function renderSearch(app) { renderListing(app, "search"); }
 
-/* ─── Bridge page — 숙소별 리치 페이지 (숙소탭 + 히어로 + Overview + StickyNav + Rooms) ─── */
+/* ─── 숙소 상세 (#/bridge/:category) — 디자인 3차 숙소 상세 리뉴얼 (12-02)
+ *  기능·정책은 기존 그대로: 숙소 탭 · Overview · Rooms(검색바 + 정렬 · 상품 유형 · 객실 유형 필터) · Guide/Policy/Location 창(기존 숙소 안내 창) · 객실 상세 팝업 · 예약
+ *  모양만 디자인을 따름: 세그먼트 · 이름/주소 · 사진 모자이크 · 섹션 탭 · 정보 상자 + 예약 상자 · 객실 목록 = 검색 결과 카드(srStayCardHtml)·필터(srLayoutHtml)와 같음 */
+const SR_CHEV_R = `<svg class="si st-chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>`;
+/** 숙소 시설 분류 아이콘 — 백엔드(개발사) 설정값 · 어드민에서 관리하지 않음 (PO 12-02)
+ *  키 = 시설 분류 코드(라이브 어드민 공통 시설관리) · 시설은 자기 분류의 아이콘을 씀 · 대응표에 없는 분류 = 기본 아이콘
+ *  운동 · 요가 · ATM · 발바닥 = 제작 아이콘(디자인 시안 아님 · 디자이너 최종본으로 교체 권장) */
+const FAC_CAT_ICON = {}; // 12-02 PO: 지금은 모든 분류 = 체크(✓) 하나로 통일 · 분류별 아이콘은 나중에 다시 정함 (이전 안: 벨·컵·운동·요가·ATM·발바닥)
+const facCatIconF = (cat) => FAC_CAT_ICON[(cat && cat.code) || ""] || "fill_check";
+const facIconF = (fac, maps) => facCatIconF(maps.catById.get(fac && fac.category_id));
+const ST_FAC_IC_OLD = (n) => /front|concierge|luggage|desk|프런트/i.test(n) ? "fill_bell" : /breakfast|restaurant|caf|bakery|store|bar|lounge|식당|카페|편의점|조식|레스토랑/i.test(n) ? "fill_cup" : /pool|slide|water|수영|워터/i.test(n) ? "fill_wave" : /spa|sauna|fitness|wellness|사우나|피트니스|스파/i.test(n) ? "fill_wellness" : /ski|스키/i.test(n) ? "fill_ski" : /cable|곤돌라/i.test(n) ? "fill_cable-car" : /parking|주차/i.test(n) ? "fill_car" : "fill_hotel";
 function renderBridge(app, category) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko || "" : ko || en || "");
+  const L2 = (ko, en) => escapeHtml(L(ko, en));
   const today = todayKstYmd();
   const minYmd = today;
   const pax = normalizePax();
@@ -1785,6 +1968,7 @@ function renderBridge(app, category) {
   if (!isValid(uiState.search || {})) commitSearch(pax, uiState.searchDraft);
   const s = uiState.search;
   const ci = s.ci, co = s.co;
+  const rerender = () => renderBridge(app, category);
 
   const places = visiblePlacesByCategory(category);
   if (!places.length) {
@@ -1792,145 +1976,175 @@ function renderBridge(app, category) {
     return;
   }
   if (!uiState.selectedPlaceByCategory) uiState.selectedPlaceByCategory = {};
-  const savedId = uiState.selectedPlaceByCategory[category];
-  const selectedPlace = places.find((p) => p.id === savedId) || places[0];
-  uiState.selectedPlaceByCategory[category] = selectedPlace.id;
-
+  const sp = places.find((p) => p.id === uiState.selectedPlaceByCategory[category]) || places[0];
+  uiState.selectedPlaceByCategory[category] = sp.id;
   const maps = facilityMaps();
   const bedById = loadBedMap();
+  const pname = localizeField(sp, "place_name") || sp.place_name || "";
+  const addr = localizeField(sp, "address") || sp.address_en || sp.address || "";
+  const catLb = String(category).toUpperCase() === "CONDO" ? L("콘도", "Condo") : L("호텔", "Hotel");
 
-  // 숙소 탭
-  const placeTabs = places.map((p) => {
-    const name = escapeHtml(localizeField(p, "place_name") || p.place_name || "-");
-    return `<button type="button" class="place-tab-btn ${p.id === selectedPlace.id ? "active" : ""}" data-place="${escapeHtml(p.id)}">${name}</button>`;
-  }).join("");
-
-  // Overview
-  const checkinOut = `${escapeHtml(selectedPlace.check_in_time || "-")} / ${escapeHtml(selectedPlace.check_out_time || "-")}`;
-  const desc = String(localizeField(selectedPlace, "description") || selectedPlace.description || "").trim();
-
-  // Rooms — 선택 숙소 상품 → 예약가능 최저가 + Order/RoomType 필터
+  // 객실 목록 — 검색 결과와 같은 방식(예약 가능 상품 룸온리·패키지 각 최저가 / 예약 가능 상품이 없는 객실은 매진 카드) · 선택 숙소만
+  const bf = uiState.bridgeFilter || (uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: "" });
   const roomTypes = loadJson(STORAGE_ROOM_TYPES, []);
-  const roomTypeName = new Map(roomTypes.map((rt) => [rt.id, rt.name]));
-  if (!uiState.bridgeFilter) uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: "" };
-  const bf = uiState.bridgeFilter;
+  const roomTypeName = new Map(roomTypes.map((rt) => [rt.id, localizeField(rt, "name") || rt.name]));
   const allRooms = loadJson(STORAGE_ROOMS, []);
   const allProducts = loadJson(STORAGE_PRODUCTS, []);
   const reqMax = paxTotals(s).maxRoom;
   const results = [];
   for (const room of allRooms) {
-    if (room.place_id !== selectedPlace.id || room.visibility === "HIDE") continue;
-    if (reqMax > 0 && room.max_occupancy != null && reqMax > Number(room.max_occupancy)) continue;
+    if (room.place_id !== sp.id || room.visibility === "HIDE") continue;
+    if (reqMax > 0 && room.max_occupancy != null && reqMax > Number(room.max_occupancy)) continue; // 수용 인원 초과 = 제외(기존)
     const products = allProducts.filter((p) => p.room_id === room.id && p.visibility !== "N");
-    roomBestProductsF(products, ci, co).forEach((b) => results.push({ room, place: selectedPlace, product: b.product, price: b.price, ptype: b.ptype }));
+    if (!products.length) continue;
+    const best = roomBestProductsF(products, ci, co);
+    if (best.length) best.forEach((b) => results.push({ room, place: sp, product: b.product, price: b.price, ptype: b.ptype, ev: b.ev, sold: false }));
+    else {
+      const p0 = products.find((p) => !isPkgProduct(p)) || products[0];
+      results.push({ room, place: sp, product: p0, price: 0, ptype: isPkgProduct(p0) ? "PACKAGE" : "ROOM_ONLY", ev: evaluateProductForStay(p0, ci, co), sold: true });
+    }
   }
-  const typeOptions = [...new Set(results.map((r) => r.room.room_type_id).filter(Boolean))];
-  let filtered = results.filter((r) => (!bf.roomTypes.length || bf.roomTypes.includes(r.room.room_type_id)) && (!bf.ptype || r.ptype === bf.ptype));
-  const priceOf = (r) => r.price;
-  filtered.sort((a, b) => (bf.order === "high" ? priceOf(b) - priceOf(a) : priceOf(a) - priceOf(b)));
+  const pass = (r, skip) => (skip === "ptype" || !bf.ptype || r.ptype === bf.ptype) && (skip === "roomTypes" || !bf.roomTypes.length || bf.roomTypes.includes(r.room.room_type_id));
+  const filtered = results.filter((r) => pass(r));
+  const avail = filtered.filter((r) => !r.sold).sort((a, b) => (bf.order === "high" ? b.price - a.price : a.price - b.price));
+  const soldL = filtered.filter((r) => r.sold);
+  const cnt = (skip, fn) => results.filter((r) => pass(r, skip) && fn(r)).length;
+  const groups = [
+    { key: "ptype", title: L("상품 유형", "Product type"), type: "radio", sel: bf.ptype || "", opts: [["", L("전체", "All")], ["ROOM_ONLY", L("룸온리", "Room only")], ["PACKAGE", L("패키지", "Package")]].map(([v, lb]) => ({ v, label: lb, n: cnt("ptype", (r) => !v || r.ptype === v) })) },
+    { key: "roomTypes", title: L("객실 유형", "Room type"), type: "check", all: true, sel: bf.roomTypes, opts: [...new Set(results.map((r) => r.room.room_type_id).filter(Boolean))].map((tid) => ({ v: tid, label: roomTypeName.get(tid) || tid, n: cnt("roomTypes", (r) => r.room.room_type_id === tid) })) },
+  ];
+  const active = (bf.ptype ? 1 : 0) + bf.roomTypes.length;
+  const cards = avail.concat(soldL).map((r) => srStayCardHtml(r, maps, bedById, L, ci, co)).join("");
+  const nAll = avail.length + soldL.length;
 
-  const orderPanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("정렬", "Order")}</div>
-      ${[["low", L("낮은 가격순", "Low cost")], ["high", L("높은 가격순", "High cost")]]
-        .map(([v, lb]) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="radio" name="bordf" class="bf-order" value="${v}" ${bf.order === v ? "checked" : ""}>${lb}</label>`).join("")}
-    </div>`;
-  const typePanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("룸타입", "Room Type")}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">
-        <button class="bf-type-all" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${bf.roomTypes.length === 0 ? "#161b25" : "#f0f0ec"};color:${bf.roomTypes.length === 0 ? "#fff" : "#555"}">${L("전체", "All")}</button>
-        ${typeOptions.map((tid) => { const on = bf.roomTypes.includes(tid); return `<button class="bf-type" data-id="${escapeHtml(tid)}" style="border:none;border-radius:14px;padding:6px 13px;font-size:12px;cursor:pointer;font-weight:600;background:${on ? "#161b25" : "#f0f0ec"};color:${on ? "#fff" : "#555"}">${escapeHtml(roomTypeName.get(tid) || tid)}</button>`; }).join("")}
-      </div>
-    </div>`;
-  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 200px;width:200px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${orderPanel}${ptypePanelF(bf.ptype, "bf-ptype", L)}${typePanel}<button id="bfReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button></div></aside>`;
-  const listHtml = filtered.length
-    ? filtered.map((r) => productCardHtml(r.place, r.room, r.product, maps, bedById)).join("")
-    : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${L("조건에 맞는 예약 가능한 객실이 없습니다.", "No available rooms match your search.")}</div>`;
+  // 예약 상자 = 이 숙소에서 예약 가능한 가장 싼 상품 (룸온리·패키지 모두)
+  const cheap = results.filter((r) => !r.sold).sort((a, b) => a.price - b.price)[0];
+  const nights = dNights(ci, co);
+  const priceHtml = cheap ? srAmtHtml(cheap.price, dNightsTxt(nights, L), true) : `<div class="lc-amt"><b class="st-na">${L2("예약 가능한 객실 없음", "No rooms available")}</b></div>`;
+  const cxlHtml = cheap && cheap.ev && cheap.ev.cancelFree && cheap.ev.cancelLine ? `<div class="lc-cxl ok">${SR_CHECK}<span>${escapeHtml(cheap.ev.cancelLine)}</span></div>` : "";
+  const memHtml = currentUser() ? "" : `<div class="st-mem">${SR_IC("fill_member", "sr-ic")}<span>${L2("회원 전용가", "Member-only rates")} · <a href="#/login" class="js-st-signin">${L2("로그인", "Sign in")}</a></span></div>`;
 
-  app.innerHTML = `
-    <div class="place-selector"><div class="place-selector-inner">${placeTabs}</div></div>
-    ${heroFullwidthHtml(selectedPlace)}
-    <nav class="place-nav">
-      <div class="place-nav-inner">
-        <button type="button" class="place-nav-btn active" data-nav="overview">${escapeHtml(t("navOverview"))}</button>
-        <button type="button" class="place-nav-btn" data-nav="rooms">${escapeHtml(t("navRooms"))}</button>
-        <button type="button" class="place-nav-btn" data-nav="detail">${escapeHtml(t("navDetail"))}</button>
-        <button type="button" class="place-nav-btn" data-nav="policies">${escapeHtml(t("navPolicies"))}</button>
-        <button type="button" class="place-nav-btn" data-nav="location">${escapeHtml(t("navLocation"))}</button>
+  // 사진 모자이크 (PC·태블릿 최대 5장 · 모바일 전부 넘기기)
+  const imgs = placeImages(sp).map((m) => m.data_url);
+  const nImg = imgs.length;
+  const galHtml = nImg ? `<div class="st-galw"><div class="st-gal n${Math.min(nImg, 5)}" id="stGal">${imgs.map((u, i) => `<button type="button" class="st-ph${i >= 5 ? " xtra" : ""}" data-st-ph="${i}" aria-label="Photo ${i + 1}"><img src="${escapeHtml(u)}" alt="" ${i ? 'loading="lazy"' : ""}>${(i === 2 && nImg > 3) || (i === 4 && nImg > 5) ? `<span class="st-all">${escapeHtml(L(`사진 ${nImg}장 모두 보기`, `See all ${nImg} photos`))}</span>` : ""}</button>`).join("")}</div><span class="st-gcnt" id="stGcnt">1 / ${nImg}</span></div>` : "";
+
+  // 대표 시설 · 소개
+  const facs = (Array.isArray(sp.featured_facility_ids) ? sp.featured_facility_ids : []).map((id) => maps.facById.get(id)).filter(Boolean);
+  const facHtml = facs.length ? facs.map((f) => `<span class="st-fi">${SR_IC(facIconF(f, maps), "st-fi-ic")}<span>${escapeHtml(localizeFacilityName(f))}</span></span>`).join("") : `<span class="st-empty">${escapeHtml(t("noFeatured"))}</span>`;
+  const desc = String(localizeField(sp, "description") || sp.description || "").trim();
+  const descOpen = !!(uiState.stDescOpen && uiState.stDescOpen[sp.id]);
+  // 소개 글 나누기: 첫 줄(p.lead) = 상자 제목 · 문단 = 본문 · 글머리 목록 = 펼쳤을 때만 (디자인 .desc)
+  const dParts = (() => { const tmp = document.createElement("div"); tmp.innerHTML = desc ? richTextOrParagraph(desc, "") : ""; const lead = tmp.querySelector("p.lead"); const head = lead ? lead.textContent.trim() : ""; if (lead) lead.remove(); const list = [...tmp.querySelectorAll("ul, ol")].map((u) => { u.remove(); return u.outerHTML; }).join(""); return { head, body: tmp.innerHTML, list }; })();
+
+  app.innerHTML = `<div class="stx">
+    <div class="st-w">
+      ${places.length > 1 ? `<div class="st-seg" role="group" aria-label="Property">${places.map((p) => `<button type="button" class="place-tab-btn" data-place="${escapeHtml(p.id)}" aria-pressed="${p.id === sp.id}">${escapeHtml(localizeField(p, "place_name") || p.place_name || "-")}</button>`).join("")}</div>` : ""}
+      <div class="st-head">
+        <span class="st-kick">${L2("숙소", "Stays")} · ${escapeHtml(catLb)}</span>
+        <h1 class="st-h1">${escapeHtml(pname)}</h1>
+        ${addr ? `<p class="st-addr">${SR_IC("fillgray_pin", "sr-ic")}<span>${escapeHtml(addr)}</span><button type="button" class="st-mapl" data-sr-map>${L2("리조트 지도", "Resort map")}</button></p>` : ""}
       </div>
-    </nav>
-    <div class="content-wrap">
-      <section id="sec-overview" class="sec-overview">
-        <div class="overview-grid">
-          <div><div class="overview-item-label">${escapeHtml(t("checkinOut"))}</div><div class="overview-item-value">${checkinOut}</div></div>
-          <div><div class="overview-item-label">${escapeHtml(t("featured"))}</div><div class="overview-chips">${featuredChipHtml(selectedPlace, maps)}</div></div>
+      ${galHtml}
+    </div>
+    <nav class="st-tabs" id="stTabs" aria-label="Sections"><div class="st-w st-tabs-in">
+      <button type="button" class="st-tab" data-st-sec="overview" aria-current="true">${L2("개요", "Overview")}</button>
+      <button type="button" class="st-tab" data-st-sec="rooms" aria-current="false">${L2("객실", "Rooms")}</button>
+      <span class="st-tdiv" aria-hidden="true"></span>
+      <button type="button" class="st-tab" data-st-pane="detail">${L2("안내", "Guide")}${SR_CHEV_R}</button>
+      <button type="button" class="st-tab" data-st-pane="policy">${L2("정책", "Policy")}${SR_CHEV_R}</button>
+      <button type="button" class="st-tab" data-st-pane="location">${L2("위치", "Location")}${SR_CHEV_R}</button>
+    </div></nav>
+    <section class="st-sec st-w" id="sec-overview">
+      <div class="st-ovw">
+        <div class="st-col">
+          <div class="st-box st-facts"><div><span class="k">${L2("체크인", "Check-in")}</span><span class="v">${escapeHtml(L(`${sp.check_in_time || "-"}부터`, `From ${sp.check_in_time || "-"}`))}</span></div><div><span class="k">${L2("체크아웃", "Check-out")}</span><span class="v">${escapeHtml(L(`${sp.check_out_time || "-"}까지`, `Until ${sp.check_out_time || "-"}`))}</span></div></div>
+          <div class="st-box"><div class="st-bh"><h3>${L2("주요 시설", "Main facilities")}</h3><button type="button" class="st-lnk" data-st-pane="detail">${L2("전체", "All")}${SR_ARROW}</button></div><div class="st-fgrid">${facHtml}</div></div>
+          ${desc ? `<div class="st-box st-desc${descOpen ? "" : " clamp"}"><h3>Description</h3><div class="st-dbody">${dParts.head ? `<p class="lead">${escapeHtml(dParts.head)}</p>` : ""}${dParts.body}</div>${dParts.list ? `<div class="st-dfold">${dParts.list}</div>` : ""}<button type="button" class="st-more" data-st-more>${escapeHtml(descOpen ? L("접기", "Show less") : L("더 보기", "Show more"))}${D_CHEV_D(16)}</button></div>` : ""}
+          ${"" /* 위치 상자 삭제 — 맨 위 주소와 겹침 (PO 12-02) */}
         </div>
-        ${desc ? `<div class="place-desc" style="margin-top:16px;padding-top:16px;border-top:1px solid #f0f0ea">
-          <div class="overview-item-label">Description</div>
-          <div class="place-desc-html" style="font-size:13px;color:#666;line-height:1.6">${richTextOrParagraph(desc, "")}</div>
-        </div>` : ""}
-      </section>
-      <section id="sec-rooms" class="sec-rooms">
-        <div style="padding:16px 0 4px"><h2 style="font-size:20px;font-weight:800;color:#161b25;margin:0">${escapeHtml(t("navRooms"))}</h2></div>
-        ${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "8px 0 0", { hideDomain: true })}
-        <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start;margin-top:20px">
-          ${filterPanel}
-          <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
-            <div style="font-size:13px;color:#888">${L("총", "Total")} ${filtered.length}${L("건", "")}</div>
-            ${listHtml}
-          </div>
-        </div>
-      </section>
-    </div>`;
+        <aside class="st-bk" aria-label="Booking">
+          <div class="st-pv"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${priceHtml}</div>
+          ${cxlHtml}
+          <button type="button" class="d-btn-primary st-cta" data-st-sec="rooms">${L2("객실 선택", "Select room")}</button>
+          ${memHtml}
+        </aside>
+      </div>
+    </section>
+    <section class="st-rooms" id="sec-rooms"><div class="st-w">
+      <h2 class="st-h2">${L2("객실 선택", "Select your room")}</h2>
+      <div class="st-sbar">${renderSearchBar(pax, uiState.searchDraft, minYmd, L, "0", { hideDomain: true })}</div>
+      ${srLayoutHtml({ L, anim: srAnimOnce(`bridge|${sp.id}|${ci}|${co}|${JSON.stringify(s.rooms || [])}`), groups, sortOpts: [{ v: "low", label: L("낮은 가격순", "Price: low to high") }, { v: "high", label: L("높은 가격순", "Price: high to low") }], sortSel: bf.order, count: `<b>${escapeHtml(L(`목록 ${nAll}개`, `${nAll} List${nAll === 1 ? "" : "s"}`))}</b>`, cards, showMap: false, active, chipKey: "roomTypes",
+        showN: L(`${nAll}개 보기`, `Show ${nAll} list${nAll === 1 ? "" : "s"}`),
+        empty: `<div class="sr-empty">${SR_IC("fillgray_info", "sr-empty-ic")}<h3>${L2("조건에 맞는 객실이 없습니다", "No rooms match your filters")}</h3><p>${L2("날짜나 객실 유형 조건을 바꿔 보세요.", "Try other dates or remove a room type.")}</p><button type="button" class="d-btn-outline" data-sr-reset>${L2("필터 초기화", "Reset filters")}</button></div>` })}
+    </div></section>
+    <div class="st-mbar"><div class="st-pv"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${priceHtml}</div><button type="button" class="d-btn-primary st-cta" data-st-sec="rooms">${L2("객실 선택", "Select room")}</button></div>
+    ${uiState.stPhotos ? `<div class="d-ov-dim open sr-mdim" data-st-ph-close></div><div class="sr-mpop st-ppop" role="dialog" aria-label="Photos"><div class="ov-head"><h2>${escapeHtml(L(`사진 ${nImg}장`, `${nImg} photos`))}</h2><button type="button" class="ov-close" data-st-ph-close aria-label="Close">${D_CLOSE}</button></div><div class="st-pgrid">${imgs.map((u) => `<img src="${escapeHtml(u)}" alt="" loading="lazy">`).join("")}</div></div>` : ""}
+  </div>`;
 
   /* 이벤트 */
-  // 숙소 탭
-  app.querySelectorAll(".place-tab-btn").forEach((btn) => btn.addEventListener("click", () => {
-    uiState.selectedPlaceByCategory[category] = btn.getAttribute("data-place");
-    renderBridge(app, category);
-  }));
-  // Sticky Nav
-  const navTabMap = { detail: "detail", policies: "policy", location: "location" };
-  app.querySelectorAll("[data-nav]").forEach((btn) => btn.addEventListener("click", () => {
-    const nav = btn.getAttribute("data-nav");
-    if (nav === "overview") document.getElementById("sec-overview")?.scrollIntoView({ behavior: "smooth" });
-    else if (nav === "rooms") document.getElementById("sec-rooms")?.scrollIntoView({ behavior: "smooth" });
-    else if (navTabMap[nav]) { uiState.placeLayer.open = true; uiState.placeLayer.placeId = selectedPlace.id; uiState.placeLayer.tab = navTabMap[nav]; renderPlaceLayer(); }
-  }));
-  // 히어로 숙소 안내 버튼
-  app.querySelectorAll(".js-open-place-layer").forEach((btn) => btn.addEventListener("click", () => {
-    uiState.placeLayer.open = true; uiState.placeLayer.placeId = btn.getAttribute("data-place"); uiState.placeLayer.tab = "detail"; renderPlaceLayer();
-  }));
-  wireHero(selectedPlace);
-  // 공용 검색바
-  wireSearchBar(app, {
-    pax, draft: uiState.searchDraft, minYmd, L,
-    rerender: () => renderBridge(app, category),
-    onSearch: () => { commitSearch(pax, uiState.searchDraft); uiState.calOpen = false; uiState.paxOpen = false; showLoadingOverlay(L("검색 중…", "Searching…")); setTimeout(() => { hideLoadingOverlay(); renderBridge(app, category); }, 2000); },
-  });
-  // Rooms 필터
-  app.querySelectorAll(".bf-order").forEach((el) => el.addEventListener("change", () => { bf.order = el.value; renderBridge(app, category); }));
-  app.querySelectorAll(".bf-ptype").forEach((el) => el.addEventListener("change", () => { bf.ptype = el.value; renderBridge(app, category); }));
-  app.querySelector(".bf-type-all")?.addEventListener("click", () => { bf.roomTypes = []; renderBridge(app, category); });
-  app.querySelectorAll(".bf-type").forEach((el) => el.addEventListener("click", () => {
-    const id = el.dataset.id;
-    if (bf.roomTypes.includes(id)) bf.roomTypes = bf.roomTypes.filter((x) => x !== id);
-    else bf.roomTypes = [...bf.roomTypes, id];
-    renderBridge(app, category);
-  }));
-  app.querySelector("#bfReset")?.addEventListener("click", () => { uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: "" }; renderBridge(app, category); });
-  // 카드 이벤트
-  app.querySelectorAll(".js-open-rd").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); openRoomDetail(btn.getAttribute("data-product-id")); }));
-  app.querySelectorAll(".js-book-card").forEach((card) => card.addEventListener("click", () => startBooking(card.getAttribute("data-product-id"), { loading: true })));
-  const cardImgStep = (id, delta) => {
-    const products = loadJson(STORAGE_PRODUCTS, []); const rooms = loadJson(STORAGE_ROOMS, []);
-    const pr = products.find((x) => x.id === id); const room = rooms.find((r) => r.id === pr?.room_id);
-    const n = cardImagesF(pr, room).length; if (!n) return;
-    uiState.cardImgIdx[id] = ((uiState.cardImgIdx[id] || 0) + delta + n) % n; renderBridge(app, category);
+  const goSec = (id) => {
+    const el = document.getElementById("sec-" + id), tb = document.getElementById("stTabs"), top = document.querySelector(".topbar");
+    if (!el) return;
+    const topH = top && getComputedStyle(top).position !== "relative" && getComputedStyle(top).position !== "static" ? top.offsetHeight : 0;
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (tb ? tb.offsetHeight : 0) - topH + 1, behavior: "smooth" });
   };
-  app.querySelectorAll("[data-pc-prev]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); cardImgStep(btn.getAttribute("data-pc-prev"), -1); }));
-  app.querySelectorAll("[data-pc-next]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); cardImgStep(btn.getAttribute("data-pc-next"), 1); }));
+  app.querySelectorAll(".place-tab-btn").forEach((b) => b.addEventListener("click", () => { if (b.dataset.place === sp.id) return; uiState.selectedPlaceByCategory[category] = b.dataset.place; uiState.bridgeFilter = { order: "low", roomTypes: [], ptype: "" }; rerender(); }));
+  app.querySelectorAll("[data-st-sec]").forEach((b) => b.addEventListener("click", () => goSec(b.dataset.stSec)));
+  app.querySelectorAll("[data-st-pane]").forEach((b) => b.addEventListener("click", () => { uiState.placeLayer.open = true; uiState.placeLayer.placeId = sp.id; uiState.placeLayer.tab = b.dataset.stPane; renderPlaceLayer(); }));
+  app.querySelector("[data-st-more]")?.addEventListener("click", () => { uiState.stDescOpen = Object.assign({}, uiState.stDescOpen, { [sp.id]: !descOpen }); const y = window.scrollY; rerender(); window.scrollTo(0, y); });
+  const db = app.querySelector(".st-desc.clamp .st-dbody"); // 소개가 3줄 이하면 [더 보기] 숨김
+  if (db && !dParts.list && db.scrollHeight <= db.clientHeight + 2) { app.querySelector("[data-st-more]")?.remove(); app.querySelector(".st-desc")?.classList.remove("clamp"); }
+  app.querySelectorAll("[data-st-ph]").forEach((b) => b.addEventListener("click", () => trLightbox(imgs, Number(b.dataset.stPh) || 0))); // 객실 상세와 같은 사진 크게 보기 (PO 12-02)
+  app.querySelectorAll("[data-st-ph-close]").forEach((b) => b.addEventListener("click", () => { uiState.stPhotos = false; document.documentElement.style.overflow = ""; rerender(); }));
+  if (uiState.stPhotos) document.documentElement.style.overflow = "hidden";
+  const gal = app.querySelector("#stGal"), gc = app.querySelector("#stGcnt");
+  gal?.addEventListener("scroll", () => { if (gc) gc.textContent = `${Math.round(gal.scrollLeft / Math.max(1, gal.clientWidth)) + 1} / ${nImg}`; }, { passive: true });
+  app.querySelector(".js-st-signin")?.addEventListener("click", (e) => { e.preventDefault(); requireLogin(location.hash); });
+  // 객실 검색바 (기존 동작)
+  wireSearchBar(app, {
+    pax, draft: uiState.searchDraft, minYmd, L, rerender,
+    onSearch: () => { commitSearch(pax, uiState.searchDraft); uiState.calOpen = false; uiState.paxOpen = false; showLoadingOverlay(L("검색 중…", "Searching…")); setTimeout(() => { hideLoadingOverlay(); rerender(); }, 2000); },
+  });
+  // 필터 · 정렬 · 칩 (검색 결과와 같은 묶음)
+  srWire(app, {
+    chipKey: "roomTypes",
+    rerender,
+    onSort: (v) => { bf.order = v === "high" ? "high" : "low"; },
+    onReset: () => { uiState.bridgeFilter = { order: bf.order, roomTypes: [], ptype: "" }; },
+    onGroup: (key, v, on) => {
+      if (key === "ptype") { bf.ptype = v || ""; return; }
+      if (v == null) { bf[key] = []; return; }
+      bf[key] = on ? [...new Set([...bf[key], v])] : bf[key].filter((x) => x !== v);
+    },
+  });
+  document.body.classList.remove("sr-page"); // 상세는 메뉴바 동작을 기존대로 (검색 결과 모바일 전용 동작 제외)
+  document.body.classList.add("st-page");
+  // 카드 (검색 결과와 같은 동작)
+  app.querySelectorAll(".js-open-rd").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openRoomDetail(b.getAttribute("data-product-id")); }));
+  app.querySelectorAll(".lc-rd[data-rd]").forEach((b) => b.addEventListener("click", (e) => { if (e.target.closest("button, a, input")) return; openRoomDetail(b.dataset.rd); })); // 정보 영역 = 상세 창 (PO 12-02)
+  app.querySelectorAll(".js-book").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); startBooking(b.getAttribute("data-product-id"), { loading: true }); }));
+  app.querySelectorAll("[data-sr-chgdate]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const d = uiState.searchDraft;
+    uiState.calOpen = true; uiState.paxOpen = false; uiState.calTmp = { ci: d.ci || "", co: d.co || "" }; uiState.calMonth = calFirstOfMonth(d.ci || minYmd);
+    if (!isWebW()) { document.documentElement.style.overflow = "hidden"; document.body.classList.add("d-ov-open"); }
+    rerender(); goSec("rooms");
+    const sb = app.querySelector(".st-sbar .sbar"); if (sb) { sb.classList.add("sr-hl"); setTimeout(() => sb.classList.remove("sr-hl"), 1600); }
+  }));
+  // 섹션 탭: 지금 보는 섹션 표시 · 위에 붙으면 그림자
+  if (!window.__stSpy) {
+    window.__stSpy = true;
+    window.addEventListener("scroll", () => {
+      const tb = document.getElementById("stTabs"); if (!tb) return;
+      const r = document.getElementById("sec-rooms");
+      const cur = r && r.getBoundingClientRect().top <= tb.getBoundingClientRect().bottom + 80 ? "rooms" : "overview";
+      tb.querySelectorAll(".st-tab[data-st-sec]").forEach((a) => a.setAttribute("aria-current", String(a.dataset.stSec === cur)));
+      document.querySelector(".st-mbar")?.classList.toggle("st-hide", cur === "rooms"); // Rooms에 들어서면 하단 예약바 숨김 (PO 12-02)
+      const tp = document.querySelector(".topbar");
+      tb.classList.toggle("stuck", tb.getBoundingClientRect().top <= (tp ? Math.max(0, tp.getBoundingClientRect().bottom) : 0) + 1);
+    }, { passive: true });
+  }
 }
 
 /* ─── Home ─── */
@@ -1978,9 +2192,9 @@ function renderPlaceLayer() {
   if (!layer || !backdrop || !title || !tabsHost || !body) return;
 
   if (!uiState.placeLayer.open) {
-    layer.classList.add("hidden");
-    backdrop.classList.add("hidden");
-    layer.setAttribute("aria-hidden", "true");
+    layer.classList.remove("pl-open"); backdrop.classList.remove("pl-open");
+    layer.setAttribute("aria-hidden", "true"); document.documentElement.style.overflow = "";
+    clearTimeout(window.__plT); window.__plT = setTimeout(() => { if (!uiState.placeLayer.open) { layer.classList.add("hidden"); backdrop.classList.add("hidden"); } }, 260);
     return;
   }
 
@@ -2005,23 +2219,27 @@ function renderPlaceLayer() {
     .map((x) => `<button type="button" class="layer-tab ${uiState.placeLayer.tab === x.id ? "active" : ""}" data-pltab="${x.id}">${escapeHtml(x.label)}</button>`)
     .join("");
 
+  const Lp = (ko, en) => escapeHtml(uiState.lang === "en" ? en : ko);
+  const plAddr = localizeField(place, "address") || place.address_en || place.address || "";
   if (uiState.placeLayer.tab === "detail") {
-    body.innerHTML = `
-      <h3>${escapeHtml(t("guideTitle"))}</h3>
-      ${richTextOrParagraph(localizeField(place, "guide_html") || place.guide_html, t("noGuide"))}
-      <hr />
-      <h3>${escapeHtml(t("facilityTitle"))}</h3>
-      ${groupedFacilitiesHtml(place.facility_ids, maps)}`;
+    const grouped = new Map();
+    (Array.isArray(place.facility_ids) ? place.facility_ids : []).forEach((id) => { const f = maps.facById.get(id); if (!f) return; const c = maps.catById.get(f.category_id) || { id: "_", name: "-" }; if (!grouped.has(c.id)) grouped.set(c.id, { c, fs: [] }); grouped.get(c.id).fs.push(f); });
+    const fcat = [...grouped.values()].map(({ c, fs }) => `<div><h3>${SR_IC(facCatIconF(c), "st-fi-ic")}${escapeHtml(localizeField(c, "name") || c.name || "-")}</h3><ul>${fs.map((f) => `<li>${escapeHtml(localizeFacilityName(f))}</li>`).join("")}</ul></div>`).join("");
+    body.innerHTML = `<section class="pl-pane"><h2>${Lp("이용 안내", "Good to know")}</h2><div class="pl-box tkf-detail-html">${richTextOrParagraph(localizeField(place, "guide_html") || place.guide_html, t("noGuide"))}</div>
+      <h2>${Lp("시설 · 서비스", "Facilities & services")}</h2><div class="pl-box">${fcat ? `<div class="pl-fcat">${fcat}</div>` : `<p class="empty">${escapeHtml(t("noFacility"))}</p>`}</div></section>`;
   } else if (uiState.placeLayer.tab === "policy") {
-    body.innerHTML = `
-      <h3>${escapeHtml(t("policyTitle"))}</h3>
-      ${richTextOrParagraph(localizeField(place, "policy_html") || place.policy_html, t("noPolicy"))}`;
+    body.innerHTML = `<section class="pl-pane"><h2>${Lp("정책", "Policy")}</h2><div class="pl-box tkf-detail-html">${richTextOrParagraph(localizeField(place, "policy_html") || place.policy_html, t("noPolicy"))}</div></section>`;
   } else {
-    body.innerHTML = `
-      <h3>${escapeHtml(t("locationTitle"))}</h3>
-      <p><strong>${escapeHtml(t("address"))}</strong><br>${escapeHtml(localizeField(place, "address") || place.address || "-")}</p>
-      ${richTextOrParagraph(localizeField(place, "location_detail") || place.location_detail, t("noLocation"))}`;
+    const ld = String(localizeField(place, "location_detail") || "").trim();
+    body.innerHTML = `<section class="pl-pane"><h2>${Lp("위치", "Location")}</h2>
+      <button type="button" class="pl-map" data-pl-map aria-label="Resort map"><img src="assets/d3/resort-map.jpg" alt=""><span class="pl-map-b">${Lp("리조트 지도", "Resort map")}</span></button>
+      <div class="pl-box pl-addr"><span class="pl-pin">${SR_IC("fill_pin", "pl-pin-ic")}</span><div class="pl-addr-t"><span class="lc-pk">${Lp("주소", "Address")}</span><p>${escapeHtml(plAddr || "-")}</p></div>
+        <div class="pl-btns"><a class="d-btn-primary pl-gmap" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(plAddr)}" target="_blank" rel="noopener">${Lp("구글 지도에서 보기", "Open in Google Maps")}</a><button type="button" class="d-btn-outline pl-copy" data-pl-copy>${Lp("주소 복사", "Copy address")}</button></div></div>
+      ${ld ? `<div class="pl-box tkf-detail-html">${richTextOrParagraph(ld, "")}</div>` : ""}</section>`;
+    body.querySelector("[data-pl-copy]")?.addEventListener("click", (e) => { try { navigator.clipboard.writeText(plAddr); } catch (er) {} const b = e.currentTarget; b.textContent = uiState.lang === "en" ? "Copied" : "복사했습니다"; setTimeout(() => { b.textContent = uiState.lang === "en" ? "Copy address" : "주소 복사"; }, 1600); });
+    body.querySelector("[data-pl-map]")?.addEventListener("click", () => { uiState.placeLayer.open = false; renderPlaceLayer(); uiState.srMap = true; render(); });
   }
+  body.scrollTop = 0;
 
   tabsHost.querySelectorAll("[data-pltab]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2030,13 +2248,94 @@ function renderPlaceLayer() {
     });
   });
 
+  clearTimeout(window.__plT);
+  const wasOpen = layer.classList.contains("pl-open");
   layer.classList.remove("hidden");
   backdrop.classList.remove("hidden");
   layer.setAttribute("aria-hidden", "false");
+  document.documentElement.style.overflow = "hidden";
+  if (!wasOpen) { void layer.offsetWidth; requestAnimationFrame(() => { layer.classList.add("pl-open"); backdrop.classList.add("pl-open"); }); }
 }
 
 /* ─── Room Detail Modal ─── */
+/* ─── 객실 상세 창 (룸온리) — 디자인 3차 「Room information 모달」 그대로 (PO 12-02 「객실 상세는 디자인 그대로」)
+ *  Desktop: 가운데 창 min(1040, 화면−64) × min(762, 화면−64) · 왼쪽 사진(큰 4:3 + 화살표 + 1/n + 썸네일) | 오른쪽 정보 400(회색 바탕)
+ *  Tablet · Mobile: 아래에서 올라오는 시트(화면 − 24 · 손잡이) · 사진 가로 넘기기(72% / 86%)
+ *  아래 줄: MEMBER RATE + 가격 + [Booking →] (예약 흐름은 기존 그대로 · 매진이면 Sold out · 누를 수 없음) */
+function openRoomInfoD(productId) {
+  const product = loadJson(STORAGE_PRODUCTS, []).find((p) => p.id === productId); if (!product) return;
+  const room = loadJson(STORAGE_ROOMS, []).find((r) => r.id === product.room_id); if (!room) return;
+  const place = loadJson(STORAGE_PLACES, []).find((p) => p.id === room.place_id) || {};
+  const L = (ko, en) => escapeHtml(uiState.lang === "en" ? en : ko);
+  const lang = uiState.lang;
+  const tx = (o, b) => (lang === "zh" && o[b + "_zh"]) || o[b + "_en"] || o[b + "_zh"] || o[b] || "";
+  const maps = facilityMaps(); const bedById = loadBedMap();
+  const rtObj = loadJson(STORAGE_ROOM_TYPES, []).find((rt) => rt.id === room.room_type_id) || {};
+  const imgs = cardImagesF(product, room).map((m) => m && m.data_url).filter(Boolean);
+  const n = imgs.length;
+  const sd = (uiState.search && uiState.search.ci && uiState.search.co) ? uiState.search : (uiState.searchDraft || {});
+  const ev = sd.ci && sd.co ? evaluateProductForStay(product, sd.ci, sd.co) : null;
+  const sold = !!(ev && ev.state !== "ok" && ev.state !== "need_dates");
+  const nights = ev ? dNights(sd.ci, sd.co) : 0;
+  const Lr = (ko, en) => (uiState.lang === "en" ? en : ko);
+  const desc = String(tx(room, "description") || "").trim();
+  const cxl = ev && ev.cancelLine ? ev.cancelLine : (sd.ci ? cancelSummaryLine(product, sd.ci, todayKstYmd()) : "");
+  const nonRef = !/^\s*(free|무료)/i.test(String(cxl));
+  const pol = String(tx(room, "policy_html") || "").trim(), gd = String(tx(room, "guide_html") || "").trim();
+  const facIds = Array.isArray(room.facility_ids) ? room.facility_ids : [];
+  const fg = new Map(); facIds.forEach((id) => { const f = maps.facById.get(id); if (!f) return; const c = maps.catById.get(f.category_id) || { id: "_", name: "-" }; if (!fg.has(c.id)) fg.set(c.id, { c, fs: [] }); fg.get(c.id).fs.push(f); });
+  const tab = window.__rmTab || "policy";
+  const box = (k) => k === "policy"
+    ? `<div class="rm-box"><h4>${L("객실 정책", "Room policy")}</h4>${pol ? `<div class="rm-rich">${richTextOrParagraph(pol, "")}</div>` : ""}
+        ${cxl ? (nonRef ? `<div class="nr-band">${SR_WARN}<span>${escapeHtml(cxl)}</span></div>` : `<div class="rm-callout"><b>${SR_CHECK}${L("취소 정책", "Cancellation policy")}</b><span>${escapeHtml(cxl)}</span></div>`) : ""}</div>`
+    : k === "guide" ? `<div class="rm-box"><h4>${L("객실 안내", "Room guide")}</h4><div class="rm-rich">${richTextOrParagraph(gd, "-")}</div></div>`
+    : `<div class="rm-box"><h4>${L("객실 시설", "Room facilities")}</h4>${[...fg.values()].map(({ c, fs }) => `<div class="rm-fgrp"><h5>${escapeHtml(localizeField(c, "name") || c.name || "-")}</h5><div class="rm-tags">${fs.map((f) => `<span class="rm-tag">${escapeHtml(localizeFacilityName(f))}</span>`).join("")}</div></div>`).join("") || `<p class="rm-empty">-</p>`}</div>`;
+  const tabs = [["policy", "Policy"], ["guide", "Guide"], ["facilities", "Facilities"]];
+  const rows = [[L("객실유형", "Type"), escapeHtml(localizeField(rtObj, "name") || rtObj.name || "-")], [L("인원", "Occupancy"), escapeHtml(Lr(`기준 ${room.standard_occupancy ?? "-"}명 / 최대 ${room.max_occupancy ?? "-"}명`, `Base ${room.standard_occupancy ?? "-"} / Max ${room.max_occupancy ?? "-"}`))], [L("침대", "Bed type"), escapeHtml(bedLine(room, bedById) || "-")], [L("크기", "Size"), room.room_size_sqm || room.size ? `${escapeHtml(String(room.room_size_sqm || room.size))}m²` : "-"]];
+  document.getElementById("stRm")?.remove(); document.getElementById("stRmDim")?.remove();
+  const dim = document.createElement("div"); dim.id = "stRmDim"; dim.className = "rm-dim";
+  const el = document.createElement("div"); el.id = "stRm"; el.className = "rmodal"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Room information");
+  el.innerHTML = `<span class="rm-grab" aria-hidden="true"></span>
+    <div class="rm-head"><div class="rm-ttl"><span class="rm-ovl">${escapeHtml(localizeField(place, "place_name") || place.place_name || "")}</span><h2>${escapeHtml((lang === "zh" && room.room_name_zh) || (lang !== "ko" && room.room_name_en) || room.room_name || "")}</h2></div><button type="button" class="rm-x" data-rm-close aria-label="Close">${D_CLOSE}</button></div>
+    <div class="rm-body">
+      <div class="rm-photos"><div class="rm-gal${n < 2 ? " one" : ""}"><div class="rm-hero"><div class="rm-track">${imgs.map((u) => `<img src="${escapeHtml(u)}" alt="">`).join("")}</div>
+        <button type="button" class="rm-pa p" aria-label="Previous photo">${SR_CHEV_R}</button><button type="button" class="rm-pa n" aria-label="Next photo">${SR_CHEV_R}</button>
+        <span class="rm-cnt" aria-live="polite">1 / ${n}</span></div>
+        <div class="rm-thumbs">${imgs.map((u, k) => `<button type="button" aria-label="Photo ${k + 1}" aria-current="${k === 0}"><img src="${escapeHtml(u)}" alt=""></button>`).join("")}</div></div></div>
+      <div class="rm-info"><div class="rm-scroll">
+        ${desc ? `<div class="rm-sec rm-desc"><span class="rm-ovl gray">Description</span><div class="rm-dtx">${richTextOrParagraph(desc, "")}</div></div>` : ""}
+        <div class="rm-sec"><span class="rm-ovl gray">Information</span><dl class="rm-itable">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></div>
+        <div class="rm-sec"><div class="rm-tabs">${tabs.map(([k, lb]) => `<button type="button" class="rm-chip" data-rmt="${k}" aria-pressed="${k === tab}">${lb}</button>`).join("")}</div><div class="rm-boxw">${box(tab)}</div></div>
+      </div></div>
+    </div>
+    <div class="rm-foot"><div class="rm-pv"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${sold ? `<div class="lc-amt"><b class="rm-so">${L("매진", "Sold out")}</b></div>` : ev && ev.totalPrice ? srAmtHtml(ev.totalPrice, dNightsTxt(nights, Lr), false) : `<div class="lc-amt"><b class="rm-so">-</b></div>`}</div>
+      <button type="button" class="d-btn-primary rm-go" id="rmBook" ${sold ? "disabled" : ""}>${sold ? L("매진", "Sold out") : L("예약하기", "Booking") + SR_ARROW}</button></div>`;
+  document.body.appendChild(dim); document.body.appendChild(el);
+  document.documentElement.style.overflow = "hidden";
+  requestAnimationFrame(() => requestAnimationFrame(() => { dim.classList.add("open"); el.classList.add("open"); }));
+  const close = () => { el.classList.remove("open"); dim.classList.remove("open"); document.documentElement.style.overflow = ""; document.removeEventListener("keydown", onKey); setTimeout(() => { el.remove(); dim.remove(); }, 300); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  dim.addEventListener("click", close);
+  el.querySelector("[data-rm-close]").addEventListener("click", close);
+  el.querySelector("#rmBook").addEventListener("click", () => { if (sold) return; close(); startBooking(product.id, { loading: true }); });
+  el.querySelectorAll("[data-rmt]").forEach((b) => b.addEventListener("click", () => {
+    window.__rmTab = b.dataset.rmt; el.querySelectorAll("[data-rmt]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    el.querySelector(".rm-boxw").innerHTML = box(b.dataset.rmt);
+  }));
+  // 사진: 화살표 · 썸네일 · 넘기기 → 카운터 · 썸네일 표시
+  const tr = el.querySelector(".rm-track");
+  const idx = () => { const im = tr.children; if (!im.length) return 0; if (tr.scrollLeft + tr.clientWidth >= tr.scrollWidth - 2) return im.length - 1; const step = im.length > 1 ? im[1].offsetLeft - im[0].offsetLeft : tr.clientWidth; return Math.round(tr.scrollLeft / Math.max(1, step)); };
+  const sync = (k) => { el.querySelector(".rm-cnt").textContent = `${k + 1} / ${n}`; el.querySelectorAll(".rm-thumbs button").forEach((b, j) => b.setAttribute("aria-current", String(j === k))); };
+  const goImg = (k) => { const im = tr.children; if (!im.length) return; k = (k + im.length) % im.length; tr.scrollTo({ left: im[k].offsetLeft - im[0].offsetLeft, behavior: "smooth" }); sync(k); tr._lock = Date.now(); };
+  el.querySelector(".rm-pa.p").addEventListener("click", () => goImg(idx() - 1));
+  el.querySelector(".rm-pa.n").addEventListener("click", () => goImg(idx() + 1));
+  el.querySelectorAll(".rm-thumbs button").forEach((b, k) => b.addEventListener("click", () => goImg(k)));
+  tr.addEventListener("scroll", () => { if (!(tr._lock && Date.now() - tr._lock < 600)) sync(idx()); }, { passive: true });
+}
 function openRoomDetail(productId, opt) {
+  { const pr = loadJson(STORAGE_PRODUCTS, []).find((p) => p.id === productId); // 룸온리 = 디자인 객실 상세 창 (12-02) · 패키지·예약 페이지에서 연 창은 기존 창
+    if (pr && !isPkgProduct(pr) && !(opt && opt.fromBooking)) { openRoomInfoD(productId); return; } }
   uiState.roomDetail.open = true;
   uiState.roomDetail.productId = productId || "";
   uiState.roomDetail.pkgQty = Object.assign({}, (opt && opt.pkgQty) || {}); // 패키지 티켓 선택(팝업 안)
@@ -2160,7 +2459,7 @@ function renderRoomDetailModal() {
   const Lr = (ko, en) => (uiState.lang === "en" ? en : ko);
   const pName = (uiState.lang === "zh" && product.name_zh) || product.name_en || product.name || "";
   const rn = document.getElementById("rdRoomName");
-  rn.textContent = isPkgP ? "" : (room.room_name || room.room_code || ""); // 패키지 = 상품명 한 줄 + [패키지] (객실명 줄 삭제 · PO 11-26)
+  rn.textContent = isPkgP ? "" : ((uiState.lang === "zh" && room.room_name_zh) || (uiState.lang !== "ko" && room.room_name_en) || room.room_name || room.room_code || ""); // 영어 화면 = 영어 객실명 (12-02) // 패키지 = 상품명 한 줄 + [패키지] (객실명 줄 삭제 · PO 11-26)
   rn.style.display = isPkgP ? "none" : "";
   document.getElementById("rdProductName").innerHTML = escapeHtml(pName) + (isPkgP ? ` <span class="rd-pkg-badge">${Lr("패키지", "Package")}</span>` : "");
   document.getElementById("roomDetailModal").classList.toggle("rd-is-pkg", isPkgP);
@@ -2184,7 +2483,8 @@ function renderRoomDetailModal() {
   const sizeText = room.room_size_sqm != null && room.room_size_sqm !== ""
     ? `${room.room_size_sqm}㎡`
     : "-";
-  const rtName = (loadJson(STORAGE_ROOM_TYPES, []).find((rt) => rt.id === room.room_type_id) || {}).name || "";
+  const rtObj = loadJson(STORAGE_ROOM_TYPES, []).find((rt) => rt.id === room.room_type_id) || {};
+  const rtName = localizeField(rtObj, "name") || rtObj.name || ""; // 영어 화면 = 영어 객실 유형 (12-02)
   info.innerHTML = `
     ${rtName ? `<li>
       <span class="rd-info-label">객실유형</span>
@@ -2281,7 +2581,8 @@ function renderRoomDetailModal() {
     const cxl = ci0 ? cancelSummaryLine(product, ci0, todayKstYmd())
       : (product.cancel_policy_type === PRODUCT_CANCEL_POLICY.FREE_N_DAYS ? Lr(`체크인 ${(parseInt(product.cancel_free_days_before, 10) || 0) + 1}일 전 23:59까지 무료취소 · 이후 환불불가`, `Free cancellation until 23:59, ${(parseInt(product.cancel_free_days_before, 10) || 0) + 1} days before check-in. Non-refundable after.`) : Lr("취소 및 환불불가", "Non-refundable"));
     const pick = (id) => (rdSections.find((x) => x.id === id) || {}).html || "";
-    const tabs = [["policy", "Policy", `${pick("rd-sec-room-policy") ? `<h4 class="rd-live-th">Room Policy</h4>${pick("rd-sec-room-policy")}<hr class="rd-live-hr">` : ""}<h4 class="rd-live-th">Cancellation policy</h4><p>${escapeHtml(cxl)}</p>`]];
+    const nonRef = !/^\s*(free|무료)/i.test(String(cxl)); // 환불 불가 = 띠로 강조 (PO 12-02 「중요」)
+    const tabs = [["policy", "Policy", `${pick("rd-sec-room-policy") ? `<h4 class="rd-live-th">Room Policy</h4>${pick("rd-sec-room-policy")}<hr class="rd-live-hr">` : ""}${nonRef ? `<h4 class="rd-live-th">Cancellation policy</h4><div class="nr-band">${SR_WARN}<span>${escapeHtml(cxl)}</span></div>` : `<div class="rd-callout"><b>${SR_CHECK}Cancellation policy</b><span>${escapeHtml(cxl)}</span></div>`}`]];
     if (pick("rd-sec-room-guide")) tabs.push(["guide", "Guide", `<h4 class="rd-live-th">Room Guide</h4>${pick("rd-sec-room-guide")}`]);
     if (pick("rd-sec-facilities")) tabs.push(["fac", "Facilities", pick("rd-sec-facilities")]);
     const cur = tabs.some((t) => t[0] === uiState.roomDetail.tab) ? uiState.roomDetail.tab : "policy";
@@ -2333,7 +2634,14 @@ function renderRoomDetailModal() {
     }
   }
   const selBtn = document.getElementById("rdSelectRoom");
-  selBtn.textContent = isPkgP ? (uiState.roomDetail.fromBooking ? Lr("티켓 변경 적용", "Apply tickets") : Lr("선택", "Select")) : "Select Room";
+  // 매진 상품 = 버튼 「Sold out」 · 누를 수 없음 (PO 12-02) — 검색한 날짜 기준
+  const sdS = (uiState.search && uiState.search.ci && uiState.search.co) ? uiState.search : (uiState.searchDraft || {});
+  const evS = sdS.ci && sdS.co ? evaluateProductForStay(product, sdS.ci, sdS.co) : null;
+  const soldS = !!(evS && evS.state !== "ok" && evS.state !== "need_dates");
+  selBtn.disabled = soldS; selBtn.classList.toggle("rd-sold", soldS);
+  if (soldS) selBtn.textContent = Lr("매진", "Sold out");
+  else if (isPkgP && uiState.roomDetail.fromBooking) selBtn.textContent = Lr("티켓 변경 적용", "Apply tickets");
+  else selBtn.innerHTML = escapeHtml(Lr("예약하기", "Booking")) + SR_ARROW; // 「Select Room」·「Select」 → 「Booking →」 (같은 동작 · PO 12-02 4차)
   if (isPkgP) {
     gal.querySelectorAll(".rd-pkg .pkg-pick-row").forEach((row) => row.querySelectorAll("[data-pkg-d]").forEach((btn) => btn.addEventListener("click", () => {
       const ci = uiState.searchDraft && uiState.searchDraft.ci, co = uiState.searchDraft && uiState.searchDraft.co;
@@ -2345,6 +2653,7 @@ function renderRoomDetailModal() {
     })));
   }
   selBtn.onclick = () => {
+    if (selBtn.disabled) return;
     if (isPkgP) {
       const q = uiState.roomDetail.pkgQty || {};
       if (!Object.values(q).some((v) => v > 0)) { const er = document.getElementById("rdPkgErr"); er.textContent = Lr("티켓을 1장 이상 골라 주세요.", "Choose at least 1 ticket."); er.style.display = "block"; er.scrollIntoView({ block: "nearest" }); return; }
@@ -2823,6 +3132,30 @@ function ticketProductCardHtml(p, gmap, L) {
   return `<article class="product-card js-tk-card" data-cat="${escapeHtml(p.category_1)}" data-pid="${escapeHtml(p.id)}">${thumbHtml}${contentHtml}${pricePanelHtml}</article>`;
 }
 
+/** 티켓 목록 카드 (가로형) — 내용은 기존 ticketProductCardHtml과 같은 항목 · 카드를 누르면 카테고리 화면(지금 동작) */
+function srTicketCardHtml(p, gmap, L) {
+  const rows = productRows(p, gmap);
+  const margin = getTicketMarginFront(p.spec_coupon_id);
+  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "-";
+  const imgs = ticketGallery(p);
+  const min = ticketMinPrice(p, gmap);
+  return `<article class="lc lc-go js-tk-card" data-cat="${escapeHtml(p.category_1)}" data-pid="${escapeHtml(p.id)}" tabindex="0">
+    ${lcPhotoHtml(imgs, "")}
+    <div class="lc-body">
+      <div class="lc-kick"><span>${escapeHtml(ticketCatEnLabel(p))}</span></div>
+      <h3 class="lc-t">${escapeHtml(p.name_en)}</h3>
+      <div class="lc-facts">
+        <div class="lc-line">${SR_IC("fillgray_calendar")}<span>${escapeHtml(L("사용기간", "Valid"))} ${escapeHtml(useP)}</span></div>
+        <div class="lc-line">${SR_IC("fillgray_users")}<span>${ticketPaxLabel(rows, L)}</span></div>
+        <div class="lc-line">${SR_IC("fillgray_ticket")}<span>${escapeHtml(L("오픈형 · 사용기간 내 자유이용", "Open ticket"))}</span></div>
+      </div>
+      <div class="lc-cxl ok">${SR_CHECK}<span>${escapeHtml(L("사용종료일 이전 무료취소", "Free cancel before end date"))}</span></div>
+    </div>
+    <div class="lc-pr lc-pr1"><div class="lc-pv"><div class="lc-pk">${escapeHtml(t("memberRate"))}</div>${srAmtHtml(min, L("매", "ticket"), true)}</div>
+      <div class="lc-btns"><span class="d-btn-primary lc-cta lc-cta-go">${escapeHtml(L("선택", "Select"))}${SR_ARROW}</span></div></div>
+  </article>`;
+}
+
 function renderTicketSearch(app) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko || "" : ko || en || "");
   if (uiState._routeEntered) uiState.searchDomain = "ticket"; // 진입 시에만 — 이후 도메인 변경은 유지
@@ -2830,61 +3163,41 @@ function renderTicketSearch(app) {
   const minYmd = todayKstYmd();
   if (!uiState.ticketUseDate) uiState.ticketUseDate = addCalendarDaysYmd(minYmd, 7) || minYmd; // 사용일 디폴트 = 오늘+7일
   const date = uiState.ticketUseDate;
-  const pax = defaultPax();
   const f = uiState.ticketFilter || (uiState.ticketFilter = { order: "price_asc", cats: [] });
-  let list = loadTicketProducts().filter((p) => ticketVisibleNow(p, gmap) && ticketUsableOn(p, gmap, date));
-  if (f.cats.length) list = list.filter((p) => f.cats.includes(p.category_1));
-  list = list.map((p) => ({ p, min: ticketMinPrice(p, gmap) }));
+  const base = loadTicketProducts().filter((p) => ticketVisibleNow(p, gmap) && ticketUsableOn(p, gmap, date));
+  let list = (f.cats.length ? base.filter((p) => f.cats.includes(p.category_1)) : base).map((p) => ({ p, min: ticketMinPrice(p, gmap) }));
   if (f.order === "price_desc") list.sort((a, b) => b.min - a.min);
   else if (f.order === "name") list.sort((a, b) => a.p.name_en.localeCompare(b.p.name_en));
   else list.sort((a, b) => a.min - b.min);
-
   const cats = ticketTopCats();
-  // 서치바 (숙소 검색결과와 동일한 topBar)
   const cb = crossBarCtx(L);
-  const topBar = `<div style="padding:20px 24px 0">${renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0 auto")}</div>`;
-  // 좌측 필터 — 숙소식(정렬 라디오 + 카테고리 체크박스 + 초기화)
-  const orderPanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("정렬", "Order")}</div>
-      ${[["price_asc", L("낮은 가격순", "Low cost")], ["price_desc", L("높은 가격순", "High cost")]]
-        .map(([v, lb]) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="radio" name="tkord" class="tk-order" value="${v}" ${f.order === v ? "checked" : ""}>${lb}</label>`).join("")}
-    </div>`;
-  const catPanel = `
-    <div style="margin-bottom:22px">
-      <div style="font-size:13px;font-weight:700;margin-bottom:8px">${L("카테고리", "Category")}</div>
-      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tk-cat-all" ${f.cats.length === 0 ? "checked" : ""}>${L("전체", "All")}</label>
-      ${cats.map((c) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tk-cat" value="${escapeHtml(c.name_ko)}" ${f.cats.includes(c.name_ko) ? "checked" : ""}>${escapeHtml(uiState.lang === "en" ? (c.name_en || c.name_ko) : c.name_ko)}</label>`).join("")}
-    </div>`;
-  const resetBtn = `<button id="tkReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${L("초기화", "Reset")}</button>`;
-  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${orderPanel}${catPanel}${resetBtn}</div></aside>`;
-  const listHtml = list.length
-    ? list.map((r) => ticketProductCardHtml(r.p, gmap, L)).join("")
-    : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${L("조건에 맞는 티켓이 없습니다.", "No tickets match.")}</div>`;
-
-  app.innerHTML = topBar + `
-    <div style="max-width:1100px;margin:24px auto 60px;padding:0 24px">
-      <h1 style="font-size:22px;font-weight:800;color:#161b25;margin:0 0 4px">${L("검색 결과", "Search Result")}</h1>
-      <p style="font-size:12.5px;color:#743ba3;margin:0 0 20px">${date ? L(`사용일 ${date} 기준 · 그날 사용 가능한 판매중 티켓`, `Usable on ${date}`) : L("사용일을 선택하면 그날 사용 가능한 티켓만 표시됩니다.", "Pick a usage date to filter.")}</p>
-      <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start">
-        ${filterPanel}
-        <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
-          <div style="font-size:13px;color:#888">${L("총", "Total")} ${list.length}${L("건", "")}</div>
-          ${listHtml}
-        </div>
-      </div>
-    </div>`;
-  wireTicketSearchBar(app);
-  app.querySelectorAll(".tk-order").forEach((r) => r.addEventListener("change", () => { f.order = r.value; render(); }));
-  app.querySelector(".tk-cat-all")?.addEventListener("change", () => { f.cats = []; render(); });
-  app.querySelectorAll(".tk-cat").forEach((c) => c.addEventListener("change", () => { f.cats = Array.from(app.querySelectorAll(".tk-cat:checked")).map((x) => x.value); render(); }));
-  app.querySelector("#tkReset")?.addEventListener("click", () => { uiState.ticketFilter = { order: "price_asc", cats: [] }; render(); });
-  // 카드 클릭 → 브릿지 / 상세보기 버튼 → 모달 / 이미지 이전·다음
-  app.querySelectorAll(".js-tk-detail").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openTicketModal(b.dataset.pid); }));
-  app.querySelectorAll(".js-tk-card").forEach((c) => c.addEventListener("click", () => { uiState.ticketFocusId = c.dataset.pid; location.hash = "#/ticket/bridge/" + encodeURIComponent(c.dataset.cat); }));
-  const step = (id, delta) => { const p = loadTicketProducts().find((x) => x.id === id); const n = ticketGallery(p).length; if (!n) return; uiState.cardImgIdx[id] = ((uiState.cardImgIdx[id] || 0) + delta + n) % n; render(); };
-  app.querySelectorAll("[data-tpc-prev]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); step(b.getAttribute("data-tpc-prev"), -1); }));
-  app.querySelectorAll("[data-tpc-next]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); step(b.getAttribute("data-tpc-next"), 1); }));
+  const bar = renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0");
+  const groups = [{ key: "cats", title: L("카테고리", "Category"), type: "check", all: true, sel: f.cats,
+    opts: cats.map((c) => ({ v: c.name_ko, label: uiState.lang === "en" ? (c.name_en || c.name_ko) : c.name_ko, n: base.filter((p) => p.category_1 === c.name_ko).length })) }];
+  const rerender = () => render();
+  app.innerHTML = `<div class="srx">${srTopHtml("ticket", bar, L)}
+    <div class="sr-main"><div class="sr-in-w">
+      ${srHeadHtml(L("하이원 리조트 티켓", "Tickets at High1 Resort"), "", L, true)}
+      ${srLayoutHtml({ L, anim: srAnimOnce(`ticket|${date}`), groups, sortOpts: [{ v: "price_asc", label: L("낮은 가격순", "Price: low to high") }, { v: "price_desc", label: L("높은 가격순", "Price: high to low") }], sortSel: f.order === "price_desc" ? "price_desc" : "price_asc",
+        count: `<b>${escapeHtml(L(`티켓 ${list.length}개`, `${list.length} ticket${list.length === 1 ? "" : "s"}`))}</b>`, cards: list.map((r) => srTicketCardHtml(r.p, gmap, L)).join(""), showMap: true, active: f.cats.length, chipKey: "cats",
+        showN: L(`${list.length}개 보기`, `Show ${list.length} tickets`),
+        empty: `<div class="sr-empty">${SR_IC("fillgray_info", "sr-empty-ic")}<h3>${escapeHtml(L("조건에 맞는 티켓이 없습니다", "No tickets match."))}</h3><p>${escapeHtml(L("카테고리 조건을 줄이거나 다른 날짜를 골라 보세요.", "Try removing a filter or choosing another date."))}</p><button type="button" class="d-btn-outline" data-sr-reset>${escapeHtml(L("필터 초기화", "Reset filters"))}</button></div>` })}
+    </div></div></div>`;
+  const barRe = () => srBarSwap(app, () => renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0"), (scope) => wireSearchBar(scope, Object.assign({}, cb, { rerender: barRe })));
+  wireSearchBar(app, Object.assign({}, cb, { rerender: barRe }));
+  srWire(app, {
+    chipKey: "cats",
+    rerender,
+    onSort: (v) => { f.order = v; },
+    onReset: () => { uiState.ticketFilter = { order: f.order, cats: [] }; },
+    onGroup: (key, v, on) => { if (v == null) f.cats = []; else f.cats = on ? [...new Set([...f.cats, v])] : f.cats.filter((x) => x !== v); },
+  });
+  // 카드를 누르면 카테고리 화면 (지금 동작 그대로 · Detail 버튼 없음 — PO 12-01)
+  const go = (c) => { uiState.ticketFocusId = c.dataset.pid; uiState.ticketScrollSel = true; location.hash = "#/ticket/bridge/" + encodeURIComponent(c.dataset.cat); }; // 선택 영역이 위에 오게 (PO 12-02 4차)
+  app.querySelectorAll(".js-tk-card").forEach((c) => {
+    c.addEventListener("click", (e) => { if (e.target.closest(".lc-arr,.lc-dots")) return; go(c); });
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter") go(c); });
+  });
 }
 
 /* ─── 티켓 브릿지 (#/ticket/bridge/:catKo) — 숙소식 리치 랜딩 ─── */
@@ -2913,42 +3226,70 @@ function ticketBridgeProductRow(p, gmap, L) {
   const opt = rows.map((r) => {
     const sell = ticketLevelSell(r, margin); const q = tkfCartQty(p.id, r.level);
     const _lbl = ticketLevelLabel(r.level, r.level_name, L);
-    return `<div class="tkf-optrow${q > 0 ? " in-cart" : ""}"><span class="tkf-optlabel">${_lbl ? _lbl + " " : ""}<span style="color:#888">${escapeHtml(r.coupon_name)}</span></span><span class="tkf-optprice">${formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="-1" ${q <= 0 ? "disabled" : ""}>−</button><span>${q}</span><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="1">+</button></span></div>`;
+    return `<div class="tkf-optrow${q > 0 ? " in-cart" : ""}"><span class="tkf-optlabel"><b>${escapeHtml(r.coupon_name || _lbl)}</b>${r.use_start_date ? `<span class="tko-vd">${SR_IC("fillgray_calendar", "tko-ic")}${escapeHtml(r.use_start_date)} ~ ${escapeHtml(r.use_end_date || "")}</span>` : ""}</span><span class="tkf-optprice">${formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="-1" ${q <= 0 ? "disabled" : ""}>−</button><span>${q}</span><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="1">+</button></span></div>`;
   }).join("");
   return `<div class="tkf-pcard" data-pid="${escapeHtml(p.id)}">
-    <div class="tkf-pcard-img">${img ? `<img src="${escapeHtml(img)}" alt="">` : `<div class="tkf-noimg">No Image</div>`}</div>
-    <div class="tkf-pcard-main">
-      <div class="tkf-hcard-title">${escapeHtml(p.name_en)}</div>
-${/* ZH(name_zh) 미노출 — 개발단계 KO-EN. 추후 EN-ZH 전환 시 name_zh 노출로 복원 */ ""}
-      ${useP ? `<div class="tkf-card-use">🗓 ${L("사용기간", "Valid")} ${escapeHtml(useP)}</div>` : ""}
-      <div class="tkf-optbox">${opt || `<div class="tkf-empty" style="padding:10px 0">${L("연결 스펙 없음", "No spec")}</div>`}</div>
-      <div class="tkf-pcard-foot">
-        <div class="tkf-foot-btns">
-          <button type="button" class="tkf-detailbtn" data-pid="${escapeHtml(p.id)}">${L("상세보기", "Detail")}</button>
-        </div>
+    <div class="tkf-hcard-title">${escapeHtml(p.name_en)}</div>
+    <div class="tkf-pc-row">
+      <div class="tkf-pcard-img">${img ? `<img src="${escapeHtml(img)}" alt="">` : `<div class="tkf-noimg">No Image</div>`}</div>
+      <div class="tkf-pcard-main">
+        <div class="tkf-optbox">${opt || `<div class="tkf-empty" style="padding:10px 0">${L("연결 스펙 없음", "No spec")}</div>`}</div>
       </div>
     </div>
-  </div>`;
+  </div>`; // 상품명 맨 위 한 줄 → 사진 | 옵션 (모바일 = 상품명 → 사진 → 옵션) · [Detail]·상품 상세 팝업 삭제 (PO 12-02)
 }
 /** 우측 선택 내역(장바구니) — 상품별 그룹, 라인=단가×수량=금액 + [✕] */
-function ticketCartHtml(gmap, L) {
+function ticketCartData(gmap, L) {
   const items = (uiState.ticketCart && uiState.ticketCart.items) || [];
-  if (!items.length) return `<div class="tkf-cart"><h3>🧾 ${L("선택 내역", "Cart")}</h3><div class="tkf-cart-empty">${L("담긴 상품이 없습니다.", "Cart is empty.")}<br>${L("상품에서 수량(+)을 올리면 담깁니다.", "Increase quantity to add.")}</div></div>`;
   const order = []; const byP = new Map();
   items.forEach((it) => { if (!byP.has(it.product_id)) { byP.set(it.product_id, []); order.push(it.product_id); } byP.get(it.product_id).push(it); });
-  let total = 0, cnt = 0;
+  let total = 0, cnt = 0, nLines = 0;
   const groups = order.map((pid) => {
     const p = loadTicketProducts().find((x) => x.id === pid); if (!p) return "";
     const g = gmap.get(p.spec_coupon_id); const margin = getTicketMarginFront(p.spec_coupon_id);
+    const rows0 = productRows(p, gmap); const r0 = rows0[0] || {};
     const lines = byP.get(pid).slice().sort((a, b) => a.level - b.level).map((it) => {
       const r = g && g.rows.find((x) => x.level === it.level); if (!r) return "";
-      const unit = ticketLevelSell(r, margin); const sum = unit * it.qty; total += sum; cnt += it.qty;
-      const _cl = ticketLevelLabel(it.level, r.level_name, L);
-      return `<div class="tkf-cart-line"><div class="tkf-cart-l"><span class="tkf-cart-lv">${escapeHtml(r.coupon_name || _cl)}</span> <span class="tkf-cart-calc">${formatWon(unit)} × ${it.qty}</span></div><div class="tkf-cart-r">${formatWon(sum)}<button type="button" class="tkf-cart-x" data-pid="${escapeHtml(pid)}" data-lv="${it.level}">✕</button></div></div>`;
+      const unit = ticketLevelSell(r, margin); const sum = unit * it.qty; total += sum; cnt += it.qty; nLines++;
+      return `<div class="tkc-ci"><span class="n"><span class="nm">${escapeHtml(r.coupon_name || ticketLevelLabel(it.level, r.level_name, L))}</span><small>× ${it.qty}</small></span><span class="p">${formatWon(sum)}</span><button type="button" class="tkf-cart-x tkc-x" data-pid="${escapeHtml(pid)}" data-lv="${it.level}" aria-label="Remove">${D_CLOSE}</button></div>`;
     }).join("");
-    return `<div class="tkf-cart-group"><div class="tkf-cart-pname">${escapeHtml(p.name_en)}</div>${lines}</div>`;
+    return `<div class="tkc-grp"><div class="tkc-gh"><b>${escapeHtml(p.name_en)}</b></div>${lines}</div>`;
   }).join("");
-  return `<div class="tkf-cart"><h3>🧾 ${L("선택 내역", "Cart")}</h3>${groups}<div class="tkf-cart-total"><span>${L("총", "Total")} ${cnt}${L("매", "")}</span><strong>${formatWon(total)}</strong></div><button type="button" id="tkfReserve" class="btn-cta" style="width:100%;margin-top:10px">Booking</button></div>`;
+  return { items, groups, total, cnt, nLines };
+}
+/** 리조트 지도 창 — 검색 결과 지도 창(.sr-mpop)과 같은 모양 · srLayout이 없는 화면에서 씀 */
+function openResortMapPopF(L) {
+  document.getElementById("rmapDim")?.remove(); document.getElementById("rmapPop")?.remove();
+  const lang = uiState.lang === "zh" && localStorage.getItem("high1_front_lang_opt") === "zht" ? "zht" : uiState.lang;
+  document.body.insertAdjacentHTML("beforeend", `<div class="d-ov-dim open sr-mdim" id="rmapDim"></div><div class="sr-mpop" id="rmapPop" role="dialog" aria-label="Resort map"><div class="ov-head"><h2>${escapeHtml(L("리조트 지도", "Resort map"))}</h2><button type="button" class="ov-close" id="rmapX" aria-label="Close">${D_CLOSE}</button></div><iframe class="sr-mframe" src="${infoPageUrl("resort-map")}?embed=1&lang=${lang}&v=${INFO_FRAME_VER}" title="Resort map"></iframe></div>`);
+  document.documentElement.style.overflow = "hidden";
+  const close = () => { document.getElementById("rmapDim")?.remove(); document.getElementById("rmapPop")?.remove(); document.documentElement.style.overflow = ""; };
+  document.getElementById("rmapDim").addEventListener("click", close); document.getElementById("rmapX").addEventListener("click", close);
+}
+/** 상품의 첫 권종 줄 (사용기간 정렬용 · renderTicketBridge 안의 지역 변수 productRows와 이름이 겹치지 않게) */
+function tkFirstRowF(p, gmap) { const g = gmap.get(p.spec_coupon_id); const rows = g ? g.rows : []; const r = Array.isArray(p.spec_levels) && p.spec_levels.length ? rows.filter((x) => p.spec_levels.includes(x.level)) : rows; return r[0] || {}; }
+/** 장바구니 (PC 오른쪽) — 디자인 3차 .cart (PO 12-02) */
+function ticketCartHtml(gmap, L, minPrice) {
+  const d = ticketCartData(gmap, L);
+  const head = `<div class="tkc-h"><h3>${SR_IC("fill_ticket", "tkc-hic")}${L("장바구니", "Cart")}</h3>${d.nLines > 1 ? `<button type="button" class="tkc-clr" data-tk-clear>${L("모두 지우기", "Clear all")}</button>` : ""}</div>`;
+  if (!d.items.length) return `<div class="tkf-cart tkc">${head}
+    <div class="tkc-pv"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${srAmtHtml(minPrice || 0, "", true)}</div>
+    <ul class="tkc-perks"><li class="ok">${SR_CHECK}<span>${L("외국인 특별 할인 · 현장가 대비 최대 30~35%", "Special foreigner discount · up to 30–35% off on-site prices")}</span></li><li>${SR_CHECK}<span>${L("모바일 바코드 · 스키하우스에서 교환", "Mobile barcode · exchange at the Ski House")}</span></li></ul>
+    <p class="tkc-empty">${L("장바구니가 비었습니다. + 로 티켓을 담으세요.", "Your cart is empty. Use + to add tickets.")}</p>
+    <button type="button" class="d-btn-primary tkc-go" data-tk-go>${L("티켓 선택", "Select tickets")}</button></div>`;
+  return `<div class="tkf-cart tkc">${head}<div class="tkc-items">${d.groups}</div>
+    <div class="tkc-tot"><span>${L(`총 ${d.cnt}매`, `Total ${d.cnt} ticket${d.cnt === 1 ? "" : "s"}`)}</span><b>${formatWon(d.total)}</b></div>
+    <button type="button" id="tkfReserve" class="d-btn-primary tkc-go">${L("예약하기", "Book now")}</button>
+    ${currentUser() ? "" : `<p class="tkc-mem">${SR_CHECK}<span>${L("로그인 후 예약", "Sign in to book")} · <a href="#/login" data-tk-signin>${L("로그인", "Sign in")}</a></span></p>`}</div>`;
+}
+/** 태블릿·모바일 하단 바 + 장바구니 시트 (디자인 .cbar · .sh-cart) */
+function ticketCartBarHtml(gmap, L, minPrice) {
+  const d = ticketCartData(gmap, L); const open = !!uiState.tkSheet && d.items.length;
+  const bar = d.items.length
+    ? `<div class="tkc-bar${open ? " lift" : ""}"><button type="button" class="tkc-sum" data-tk-sheet aria-expanded="${open}"><span class="lc-pk">${escapeHtml(L(`${d.cnt}매`, `${d.cnt} ticket${d.cnt === 1 ? "" : "s"}`))}</span><span class="tkc-sum-r"><span class="lc-amt"><span class="cur">KRW</span><b>${(d.total).toLocaleString("en-US")}</b></span><span class="tkc-view">${L(open ? "닫기" : "담은 목록", open ? "Hide" : "View cart")}${D_CHEV_D(16)}</span></span></button><button type="button" class="d-btn-primary tkc-go" data-tk-book>${L("예약하기", "Book now")}</button></div>`
+    : `<div class="tkc-bar"><div class="tkc-sum"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${srAmtHtml(minPrice || 0, "", true)}</div><button type="button" class="d-btn-primary tkc-go" data-tk-go>${L("티켓 선택", "Select tickets")}</button></div>`;
+  const sheet = open ? `<div class="tkc-dim" data-tk-sheet-close></div><div class="tkc-sheet" role="dialog" aria-label="Cart"><div class="sh-handle"><i></i></div><div class="tkc-sh-h"><h2>${L("장바구니", "Cart")}</h2>${d.nLines > 1 ? `<button type="button" class="tkc-clr" data-tk-clear>${L("모두 지우기", "Clear all")}</button>` : ""}</div><div class="tkc-items">${d.groups}</div></div>` : "";
+  return sheet + bar;
 }
 
 /* ─── 티켓 브릿지 (#/ticket/bridge/:catKo) — 뎁스 콘텐츠 + 상품선택(담기·장바구니) + 2뎁스 서브탭 ─── */
@@ -2966,7 +3307,10 @@ function renderTicketBridge(app, catKo) {
   // 장바구니 범위 = 1뎁스 브릿지(catKo). 다른 1뎁스로 오면 초기화.
   if (!uiState.ticketCart || uiState.ticketCart.deptKey !== catKo) { uiState.ticketCart = { deptKey: catKo, items: [] }; uiState.ticketPending = {}; }
   // 상품 = 1뎁스 일치 AND (서브탭 있으면 2뎁스 일치)
-  const list = loadTicketProducts().filter((p) => ticketVisibleNow(p, gmap) && p.category_1 === catKo && (activeSub ? p.category_2 === activeSub.name_ko : true));
+  const list = loadTicketProducts().filter((p) => ticketVisibleNow(p, gmap) && p.category_1 === catKo && (activeSub ? p.category_2 === activeSub.name_ko : true))
+    .sort((a, b) => String(tkFirstRowF(a, gmap).use_start_date || "9").localeCompare(String(tkFirstRowF(b, gmap).use_start_date || "9"))); // 사용기간 시작일 순 (라이브와 같게 · PO 12-02)
+  const tkMin = list.reduce((m, p) => { const v = ticketMinPrice(p, gmap); return v > 0 && (!m || v < m) ? v : m; }, 0);
+  const tkText = (v) => { const x = String(v || "").trim(); if (!x) return ""; return /<[a-z][\s\S]*>/i.test(x) ? x : `<div class="tk-str">${escapeHtml(x)}</div>`; }; // Detail·Guide·Policy = 줄글(문자열) · 줄바꿈 그대로 (PO 12-02)
   const heroImg = ticketCatImgFront(cat) || ticketCatImgFront(contentCat) || (list.map((p) => ticketImg(p)).find(Boolean) || "");
   const localizedC = (base) => catField(contentCat, base);
   const addr = localizedC("address") || "265, High1-gil, Gohan-eup, Jeongseon-gun, Gangwon-do, Korea";
@@ -2985,39 +3329,69 @@ function renderTicketBridge(app, catKo) {
     </div></div>
   </div>`;
 
-  app.innerHTML = `
-    ${subTabBar}
-    ${heroHtml}
-    <nav class="place-nav"><div class="place-nav-inner">
-      <button type="button" class="place-nav-btn active" data-sec="overview">Overview</button>
-      <button type="button" class="place-nav-btn" data-sec="select">Select</button>
-      <button type="button" class="place-nav-btn" data-sec="detail">Detail</button>
-      <button type="button" class="place-nav-btn" data-sec="guide">Guide</button>
-      <button type="button" class="place-nav-btn" data-sec="policy">Policy</button>
-      <button type="button" class="place-nav-btn" data-sec="loc">Location</button>
-    </div></nav>
-    <div class="content-wrap">
-      <section id="sec-overview" class="sec-overview">
-        <div class="overview-grid"><div><div class="overview-item-label">Overview</div><div class="tkf-detail-html" style="font-size:14px;color:#555;line-height:1.7;margin-top:6px">${localizedC("overview") || escapeHtml(catLabel + " — open ticket.")}</div></div></div>
-      </section>
-      <section id="sec-select" class="tkf-sec">
-        <h2>Select tickets</h2>
-        <div class="tkf-selwrap">
-          <div class="tkf-sellist">${productRows}</div>
-          <div class="tkf-sellcart" id="tkfCartWrap">${ticketCartHtml(gmap, L)}</div>
-        </div>
-      </section>
-      <section id="sec-detail" class="tkf-sec"><h2>Detail</h2><div class="tkf-detail-html">${localizedC("detail_html") || `<div class="tkf-empty">${L("상세설명 없음", "No detail")}</div>`}</div></section>
-      <section id="sec-guide" class="tkf-sec"><h2>Guide</h2><div class="tkf-detail-html">${localizedC("guide_html") || `<div class="tkf-empty">${L("이용안내 없음", "No guide")}</div>`}</div></section>
-      <section id="sec-policy" class="tkf-sec"><h2>Policy</h2>
-        <table class="tkf-info" style="margin-bottom:10px"><tr><th>${L("취소·환불(오픈형)", "Cancellation")}</th><td>${L("사용종료일 이전 미사용=전액환불 / 이후·사용완료=환불불가", "Full refund if unused before end date; otherwise no refund")}</td></tr></table>
-        <div class="tkf-detail-html">${localizedC("policy_html") || ""}</div></section>
-      <section id="sec-loc" class="tkf-sec"><h2>Location</h2><div class="tkf-map">🗺️ ${L("지도 (프로토타입)", "Map (prototype)")}</div><p style="color:#555;font-size:13px;margin-top:8px">📍 ${escapeHtml(addr)}</p></section>
-    </div>`;
+  // 디자인 3차 티켓 상세 틀 (12-02) — 구조·기능은 그대로(2뎁스 탭 · 상품 카드 · 수량 = 장바구니 · Detail 팝업 · 예약), 모양만 디자인
+  const subName = activeSub ? (uiState.lang === "en" ? (activeSub.name_en || activeSub.name_ko) : activeSub.name_ko) : "";
+  const catName = uiState.lang === "en" ? catLabel : (cat ? cat.name_ko : catKo);
+  const tabs = [["overview", "Overview"], ["select", L("티켓", "Tickets")], ["detail", "Detail"], ["guide", "Guide"], ["policy", "Policy"], ["loc", "Location"]];
+  const ovHtml = localizedC("overview") || escapeHtml(catLabel + " — open ticket.");
+  const ovOpen = !!(uiState.tkOvOpen && uiState.tkOvOpen[catKo]);
+  app.innerHTML = `<div class="stx tkx">
+    <div class="st-w">
+      ${subs.length ? `<div class="st-seg" role="group" aria-label="Ticket type">${subs.map((s) => `<button type="button" class="place-tab-btn" data-sub="${escapeHtml(s.name_ko)}" aria-pressed="${!!(activeSub && activeSub.id === s.id)}">${escapeHtml(uiState.lang === "en" ? (s.name_en || s.name_ko) : s.name_ko)}</button>`).join("")}</div>` : ""}
+      <div class="st-head">
+        <nav class="st-kick tk-crumb" aria-label="Breadcrumb"><a href="#/ticket/search">${escapeHtml(L("티켓", "Tickets"))}</a>${SR_CHEV_R}<span>${escapeHtml(catName)}</span>${subName ? `${SR_CHEV_R}<span>${escapeHtml(subName)}</span>` : ""}</nav>
+        <h1 class="st-h1">${escapeHtml(subName ? `${catName} · ${subName}` : catName)}</h1>
+      </div>
+      ${heroImg ? `<div class="tk-banner"><picture>${(() => { const m = ((cat && cat.hero_image_meta) || [])[0] || {}; return `${m.data_url_m ? `<source media="(max-width:767px)" srcset="${escapeHtml(m.data_url_m)}">` : ""}${m.data_url_t ? `<source media="(max-width:1023px)" srcset="${escapeHtml(m.data_url_t)}">` : ""}`; })()}<img src="${escapeHtml(heroImg)}" alt=""></picture></div>` : ""}
+    </div>
+    <nav class="st-tabs" id="stTabs" aria-label="Sections"><div class="st-w st-tabs-in">${tabs.map(([k, lb], i) => `<button type="button" class="st-tab place-nav-btn" data-sec="${k}" aria-current="${i === 0}">${escapeHtml(lb)}</button>`).join("")}</div></nav>
+    <div class="st-w tk-layout">
+      <div class="tk-main">
+        <section id="sec-overview" class="st-sec tkd-sec"><div class="st-box st-desc${ovOpen ? "" : " clamp"}"><h3>Description</h3><div class="st-dbody tkf-detail-html">${ovHtml}</div><button type="button" class="st-more" data-tk-more>${escapeHtml(ovOpen ? L("접기", "Show less") : L("더 보기", "Show more"))}${D_CHEV_D(16)}</button></div></section>
+        <section id="sec-select" class="st-sec tkd-sec"><div class="tk-sh"><h2 class="st-h2">${escapeHtml(L("티켓 선택", "Select tickets"))}</h2></div><div class="tk-list">${productRows}</div></section>
+        <section id="sec-detail" class="st-sec tkd-sec"><h2 class="st-h2">Detail</h2><div class="st-box tk-rich tkf-detail-html">${tkText(localizedC("detail_html")) || `<div class="tkf-empty">${L("상세설명 없음", "No detail")}</div>`}</div></section>
+        <section id="sec-guide" class="st-sec tkd-sec"><h2 class="st-h2">Guide</h2><div class="st-box tk-rich tkf-detail-html">${tkText(localizedC("guide_html")) || `<div class="tkf-empty">${L("이용안내 없음", "No guide")}</div>`}</div></section>
+        <section id="sec-policy" class="st-sec tkd-sec"><h2 class="st-h2">Policy</h2><div class="st-box tk-rich">
+          <div class="rm-callout tk-cx"><b>${SR_CHECK}${L("취소 정책", "Cancellation policy")}</b><span>${L("사용종료일 이전 미사용=전액환불 / 이후·사용완료=환불불가", "Full refund if unused before end date; otherwise no refund")}</span></div>
+          <div class="tkf-detail-html">${tkText(localizedC("policy_html"))}</div></div></section>
+        <section id="sec-loc" class="st-sec tkd-sec"><h2 class="st-h2">Location</h2><div class="pl-pane tk-locpane">
 
+          <div class="pl-box pl-addr"><span class="pl-pin">${SR_IC("fill_pin", "pl-pin-ic")}</span><div class="pl-addr-t"><span class="lc-pk">${escapeHtml(L("주소", "Address"))}</span><p>${escapeHtml(addr)}</p></div>
+            <div class="pl-btns"><a class="d-btn-primary pl-gmap" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}" target="_blank" rel="noopener">${escapeHtml(L("구글 지도에서 보기", "Open in Google Maps"))}</a><button type="button" class="d-btn-outline pl-copy" data-tk-copy>${escapeHtml(L("주소 복사", "Copy address"))}</button></div></div>
+          <button type="button" class="pl-map" data-tk-map aria-label="Resort map"><img src="assets/d3/resort-map.jpg" alt=""><span class="pl-map-b">${escapeHtml(L("리조트 지도", "Resort map"))}</span></button>
+          </div></section>
+      </div>
+      <aside class="tk-cart" id="tkfCartWrap">${ticketCartHtml(gmap, L, tkMin)}</aside>
+    </div>
+  </div>    <div class="tkc-barw">${ticketCartBarHtml(gmap, L, tkMin)}</div>
+`;
+  document.body.classList.add("st-page");
+  const tkGo = () => { uiState.tkSheet = false; const el = document.getElementById("sec-select"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const keepY = (fn) => { const y = window.scrollY; fn(); render(); window.scrollTo(0, y); };
+  app.querySelectorAll("[data-tk-go]").forEach((b) => b.addEventListener("click", () => { if (uiState.tkSheet) keepY(() => {}); tkGo(); }));
+  app.querySelectorAll("[data-tk-clear]").forEach((b) => b.addEventListener("click", () => keepY(() => { uiState.ticketCart.items = []; uiState.tkSheet = false; })));
+  app.querySelectorAll("[data-tk-sheet]").forEach((b) => b.addEventListener("click", () => keepY(() => { uiState.tkSheet = !uiState.tkSheet; })));
+  app.querySelectorAll("[data-tk-sheet-close]").forEach((b) => b.addEventListener("click", () => keepY(() => { uiState.tkSheet = false; })));
+  app.querySelectorAll("[data-tk-book]").forEach((b) => b.addEventListener("click", () => { uiState.tkSheet = false; document.getElementById("tkfReserve") ? document.getElementById("tkfReserve").click() : (location.hash = "#/ticket/checkout"); }));
+  app.querySelector("[data-tk-signin]")?.addEventListener("click", (e) => { e.preventDefault(); requireLogin(location.hash); });
+  app.querySelector("[data-tk-map]")?.addEventListener("click", () => openResortMapPopF(L)); // 리조트 지도 창 (검색 결과와 같은 창)
+  document.documentElement.style.overflow = uiState.tkSheet ? "hidden" : "";
+  app.querySelector("[data-tk-more]")?.addEventListener("click", () => { uiState.tkOvOpen = Object.assign({}, uiState.tkOvOpen, { [catKo]: !ovOpen }); const y = window.scrollY; render(); window.scrollTo(0, y); });
+  const tdb = app.querySelector(".tkx .st-desc.clamp .st-dbody"); if (tdb && tdb.scrollHeight <= tdb.clientHeight + 2) { app.querySelector("[data-tk-more]")?.remove(); app.querySelector(".tkx .st-desc")?.classList.remove("clamp"); }
+  app.querySelector("[data-tk-copy]")?.addEventListener("click", (e) => { try { navigator.clipboard.writeText(addr); } catch (er) {} const b = e.currentTarget; b.textContent = L("복사했습니다", "Copied"); setTimeout(() => { b.textContent = L("주소 복사", "Copy address"); }, 1600); });
+  if (!window.__tkSpy) {
+    window.__tkSpy = true;
+    window.addEventListener("scroll", () => {
+      const tb = document.querySelector(".tkx #stTabs"); if (!tb) return;
+      const line = tb.getBoundingClientRect().bottom + 80; let cur = "overview";
+      ["overview", "select", "detail", "guide", "policy", "loc"].forEach((k) => { const s = document.getElementById("sec-" + k); if (s && s.getBoundingClientRect().top <= line) cur = k; });
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) cur = "loc";
+      tb.querySelectorAll(".st-tab[data-sec]").forEach((a) => a.setAttribute("aria-current", String(a.dataset.sec === cur)));
+    }, { passive: true });
+  }
   app.querySelectorAll(".place-tab-btn").forEach((b) => b.addEventListener("click", () => { uiState.ticketSubTab = b.dataset.sub; render(); }));
   app.querySelectorAll(".place-nav-btn[data-sec]").forEach((a) => a.addEventListener("click", () => {
-    app.querySelectorAll(".place-nav-btn").forEach((x) => x.classList.remove("active")); a.classList.add("active");
+    app.querySelectorAll(".place-nav-btn").forEach((x) => x.setAttribute("aria-current", String(x === a)));
     document.getElementById("sec-" + a.dataset.sec)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }));
   app.querySelector(".js-tk-hero-detail")?.addEventListener("click", () => document.getElementById("sec-detail")?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -3037,6 +3411,7 @@ function renderTicketBridge(app, catKo) {
     location.hash = "#/ticket/checkout";
   });
   if (uiState.ticketFocusId) { const el = app.querySelector(`.tkf-pcard[data-pid="${uiState.ticketFocusId}"]`); if (el) el.classList.add("tkf-focus"); uiState.ticketFocusId = ""; }
+  if (uiState.ticketScrollSel) { uiState.ticketScrollSel = false; requestAnimationFrame(() => document.getElementById("sec-select")?.scrollIntoView({ block: "start" })); } // 검색 결과에서 진입 = Select tickets 영역부터
 }
 
 /* ─── 상세보기 모달 (A안) — 이미지 갤러리 + 기본정보만 ─── */
@@ -5297,6 +5672,9 @@ function trLightbox(urls, start) {
   function close() { el.remove(); document.removeEventListener("keydown", onKey); }
   el.addEventListener("click", (e) => { if (e.target === el || e.target.classList.contains("tr-lb-stage")) close(); });
   document.addEventListener("keydown", onKey);
+  // 손가락으로 넘기기 (모바일 · 12-02)
+  let tx = null; el.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener("touchend", (e) => { if (tx == null || urls.length < 2) return; const dx = e.changedTouches[0].clientX - tx; tx = null; if (Math.abs(dx) > 40) { i = (i + (dx < 0 ? 1 : -1) + urls.length) % urls.length; draw(); } }, { passive: true });
   draw(); document.body.appendChild(el);
 }
 /** 스티키 네비 스크롤 연동 하이라이트 — 네비 바로 아래에 걸친 섹션을 활성화 */
@@ -5329,12 +5707,14 @@ function renderTourDetail(app, pid) {
   // 히어로 슬라이더 — 개발환경 숙소 히어로와 같은 형태. 히어로 1 + 갤러리 앞 4 = 최대 5장, 좌우 무한 반복(PO). 갤러리 버튼 없음(PO)
   const slides = tourImgsF(p).map((m) => m.data_url); // PC 상세 이미지 최대 10장 · 1번 = 대표(PO 2026-10-01)
   if (!(S.heroIdx >= 0 && S.heroIdx < slides.length)) S.heroIdx = 0;
-  const hero = `<div class="tr-herowrap"><div class="tr-hero2">
-      ${slides.length ? `<img class="js-tr-heroimg" src="${escapeHtml(slides[S.heroIdx])}" alt="" />` : `<div class="hero-placeholder"></div>`}
-      <div class="tr-hero2-ov"><div class="tr-hero2-in"><h1 class="tr-hero-name">${escapeHtml(tourTx(p, "name"))}</h1>
-        ${slides.length > 1 ? `<div class="tr-hero2-dots">${slides.map((_, k) => `<span class="${k === S.heroIdx ? "on" : ""}"></span>`).join("")}</div>` : ""}</div></div>
-      ${slides.length > 1 ? `<button type="button" class="tr-hero2-arrow left js-tr-hero" data-d="-1" aria-label="prev">‹</button><button type="button" class="tr-hero2-arrow right js-tr-hero" data-d="1" aria-label="next">›</button>` : ""}
-    </div></div>`;
+  // 디자인 3차 투어 상세 머리 (12-02) — 경로 · 상품명 · 사진 모자이크(누르면 기존 사진 크게 보기) · 모바일 넘기기
+  const trCat = loadTourCatsF().find((c) => c.id === p.category_id);
+  const nImgT = slides.length;
+  const hero = `<div class="st-w">
+      <div class="st-head"><nav class="st-kick tk-crumb" aria-label="Breadcrumb"><a href="#/tour/search">${escapeHtml(tourL("투어", "Tours", "旅游"))}</a>${trCat ? `${SR_CHEV_R}<span>${escapeHtml(tourTx(trCat, "name"))}</span>` : ""}</nav>
+        <h1 class="st-h1">${escapeHtml(tourTx(p, "name"))}</h1></div>
+      ${nImgT ? `<div class="st-galw"><div class="st-gal n${Math.min(nImgT, 5)}" id="stGal">${slides.map((u, i) => `<button type="button" class="st-ph${i >= 5 ? " xtra" : ""} js-tr-ph" data-i="${i}" aria-label="Photo ${i + 1}"><img src="${escapeHtml(u)}" alt="" ${i ? 'loading="lazy"' : ""}>${(i === 2 && nImgT > 3) || (i === 4 && nImgT > 5) ? `<span class="st-all">${escapeHtml(tourL(`사진 ${nImgT}장 모두 보기`, `See all ${nImgT} photos`, `查看全部 ${nImgT} 张`))}</span>` : ""}</button>`).join("")}</div><span class="st-gcnt" id="stGcnt">1 / ${nImgT}</span></div>` : ""}
+    </div>`;
 
   /* Overview — 배지 3 + 공통 조건 + 개요(Show more) */
   const langs = (p.guide_langs || []).map((c) => tl3(TOUR_LABELS_F.lang[c]) || c).join(" · ");
@@ -5458,9 +5838,12 @@ function renderTourDetail(app, pid) {
       <section id="tr-sec-policy" class="tkf-sec"><h2>Policy</h2>${fold("policy", `${polAuto}<div class="tkf-detail-html">${pol || ""}</div>`)}</section>`;
 
   const secs = [["overview", "Overview"], ["options", tourL("투어", "Tours", "行程")], ["itin", tourL("일정 및 포함사항", "Itinerary & Inclusions", "行程与包含")], ["story", "Story"], ["guide", "Guide"], ["policy", "Policy"]];
-  app.innerHTML = `${hero}
-    <nav class="place-nav tr-nav"><div class="place-nav-inner">${secs.map(([k, l], i) => `<button type="button" class="place-nav-btn ${i === 0 ? "active" : ""}" data-sec="${k}">${escapeHtml(l)}</button>`).join("")}</div></nav>
-    <div class="content-wrap"><div class="tr-layout"><div class="tr-main">${overview}${optBox}${itinSec}${rest}</div>${aside}</div></div>`;
+  app.innerHTML = `<div class="stx trx">${hero}
+    <nav class="st-tabs tr-nav" id="stTabs" aria-label="Sections"><div class="st-w st-tabs-in">${secs.map(([k, l], i) => `<button type="button" class="st-tab place-nav-btn ${i === 0 ? "active" : ""}" data-sec="${k}">${escapeHtml(l)}</button>`).join("")}</div></nav>
+    <div class="st-w"><div class="tr-layout"><div class="tr-main">${overview}${optBox}${itinSec}${rest}</div>${aside}</div></div></div>`;
+  document.body.classList.add("st-page");
+  app.querySelectorAll(".js-tr-ph").forEach((b) => b.addEventListener("click", () => trLightbox(slides, Number(b.dataset.i) || 0)));
+  { const g = app.querySelector("#stGal"), gc = app.querySelector("#stGcnt"); g?.addEventListener("scroll", () => { if (gc) gc.textContent = `${Math.round(g.scrollLeft / Math.max(1, g.clientWidth)) + 1} / ${nImgT}`; }, { passive: true }); }
 
   /* 접힘 판정 — 내용이 300px 이하면 접지 않고 버튼 숨김. 이미지 로드 후 다시 판정 */
   const measure = () => app.querySelectorAll(".tr-fold").forEach((f) => { const inner = f.querySelector(".tr-fold-in"); const long = inner.scrollHeight > TR_FOLD_H + 10; f.classList.toggle("short", !long); const b = app.querySelector(`.js-tr-fold[data-fold="${f.dataset.fold}"]`); if (b) b.hidden = !long; });
@@ -6078,24 +6461,26 @@ function tourSearchCardsF(date) {
 }
 function tourSearchCardHtmlF(r, date) {
   const { p, o, st } = r; const sold = !st.ok;
+  const L = (ko, en) => tourL(ko, en);
   const deps = o.itin.departures.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
-  const t = tourTimesF(o); const fc = tourFreeCancelLineF(p.free_cancel);
-  const stTag = sold ? `<span class="tr-st full">${tl3(TOUR_ST_LABEL.full)}</span>` : ""; // v0.8.67: 예약 가능 카드는 상태 배지 없음
-  return `<article class="product-card tr-scard ${sold ? "sold" : ""} js-tr-scard" data-pid="${escapeHtml(p.id)}" data-oid="${escapeHtml(o.id)}" data-sold="${sold ? 1 : 0}">
-    <div class="pc-content">
-      <div class="tr-sbadges"><span class="pc-place-badge">${escapeHtml(r.cat ? tourTx(r.cat, "name") : "Tour")}</span>${stTag}</div>
-      <div class="pc-room-name">${escapeHtml(tourTx(p, "name"))}</div>
-      <div class="tr-sopt"><b>${r.letter}</b> ${escapeHtml(tourTx(o, "name"))}</div>
-      <div class="pc-data">
-        ${deps.length ? `<div class="pc-info-line">🚌 ${escapeHtml(tourStopCustomF(deps[0]) ? tourStopTimeF(deps[0]) : deps[0].time + "~")} · ${escapeHtml(tourTx(deps[0], "name"))}${deps.length > 1 ? escapeHtml(tourL(` 외 ${deps.length - 1}곳`, ` +${deps.length - 1} more`, ` 等${deps.length}处`)) : ""}</div>` : ""}
-        ${t.start ? `<div class="pc-info-line">⏱ ${escapeHtml(tourRangeF(t))}</div>` : ""}
-        ${sold ? "" : `<div class="pc-info-line">👥 ${r.prices.map((x) => `${escapeHtml(tourTx(x.q, "name"))} ${formatWon(x.sell)}`).join(" · ")}</div>`}
+  const tt = tourTimesF(o); const fc = tourFreeCancelLineF(p.free_cancel);
+  const imgs = tourImgsF(p).map((m) => m.data_url).filter(Boolean); // 투어 카드 사진 (PO 12-01 · 상품 사진)
+  const badge = sold ? `<span class="lc-badge mute">${escapeHtml(tl3(TOUR_ST_LABEL.full))}</span>` : "";
+  return `<article class="lc lc-go tr-scard${sold ? " sold" : ""} js-tr-scard" data-pid="${escapeHtml(p.id)}" data-oid="${escapeHtml(o.id)}" data-sold="${sold ? 1 : 0}" tabindex="0">
+    ${lcPhotoHtml(imgs, badge)}
+    <div class="lc-body">
+      <div class="lc-kick"><span>${escapeHtml(r.cat ? tourTx(r.cat, "name") : "Tour")}</span></div>
+      <h3 class="lc-t">${escapeHtml(tourTx(p, "name"))}</h3>
+      <div class="lc-opt"><b class="lc-let">${r.letter}</b><span>${escapeHtml(tourTx(o, "name"))}</span></div>
+      <div class="lc-facts">
+        ${deps.length ? `<div class="lc-line">${SR_IC("fillgray_bus")}<span>${escapeHtml(tourStopCustomF(deps[0]) ? tourStopTimeF(deps[0]) : deps[0].time + "~")} · ${escapeHtml(tourTx(deps[0], "name"))}${deps.length > 1 ? escapeHtml(tourL(` 외 ${deps.length - 1}곳`, ` +${deps.length - 1} more`, ` 等${deps.length}处`)) : ""}</span></div>` : ""}
+        ${tt.start ? `<div class="lc-line">${SR_IC("fillgray_calendar")}<span>${escapeHtml(tourRangeF(tt))}</span></div>` : ""}
       </div>
+      ${fc && !sold ? `<div class="lc-cxl ok">${SR_CHECK}<span>${escapeHtml(fc)}</span></div>` : ""}
     </div>
-    <div class="pc-price-panel">
-      ${fc && !sold ? `<div class="pc-cancel pc-cancel-free">${escapeHtml(fc)}</div>` : ""}
-      ${sold ? `<div class="tr-sold-txt">${tourL("이 날짜는 예약마감", "Sold out on this date", "该日期已售罄")}</div>` : `<div class="pc-price-box"><div class="pc-member-label">${tourL("최저가", "From", "起")}</div><div class="pc-price">${formatWon(r.min)}</div></div>`}
-    </div>
+    ${sold
+      ? `<div class="lc-pr"><p class="lc-na">${escapeHtml(tl3(TOUR_ST_LABEL.full))}</p></div>`
+      : `<div class="lc-pr lc-pr1"><div class="lc-pv"><div class="lc-pk">${escapeHtml(t("memberRate"))}</div>${srAmtHtml(r.min, tourL("인", "person", "人"), true)}</div><div class="lc-btns"><span class="d-btn-primary lc-cta lc-cta-go">${escapeHtml(tourL("선택", "Select", "选择"))}${SR_ARROW}</span></div></div>`}
   </article>`;
 }
 function renderTourSearch(app) {
@@ -6104,44 +6489,47 @@ function renderTourSearch(app) {
   if (!uiState.tourSearchDate || uiState.tourSearchDate < minYmd) uiState.tourSearchDate = tourDefaultSearchDateF();
   const date = uiState.tourSearchDate;
   const f = uiState.tourFilter || (uiState.tourFilter = { order: "price_asc", cats: [] });
-  let rows = tourSearchCardsF(date);
+  const all = tourSearchCardsF(date);
   const catsUsed = loadTourCatsF().filter((c) => c.visibility !== "N" && loadTourProductsF().some((p) => p.category_id === c.id && tourProductVisibleF(p))).sort((a, b) => (a.order || 0) - (b.order || 0));
-  if (f.cats.length) rows = rows.filter((r) => f.cats.includes(r.p.category_id));
+  const rows = f.cats.length ? all.filter((r) => f.cats.includes(r.p.category_id)) : all;
   const byPrice = (a, b) => (f.order === "price_desc" ? b.min - a.min : a.min - b.min);
   const avail = rows.filter((r) => r.st.ok).sort(byPrice), sold = rows.filter((r) => !r.st.ok).sort(byPrice); // 예약 가능 먼저, Sold out 맨 아래
   const L = (ko, en) => tourL(ko, en);
   const cb = crossBarCtx(L);
-  const topBar = `<div style="padding:20px 24px 0">${renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0 auto")}</div>`;
-  const orderPanel = `<div style="margin-bottom:22px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">${tourL("정렬", "Order", "排序")}</div>
-      ${[["price_asc", tourL("낮은 가격순", "Low cost", "价格从低到高")], ["price_desc", tourL("높은 가격순", "High cost", "价格从高到低")]].map(([v, lb]) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="radio" name="trord" class="tr-order" value="${v}" ${f.order === v ? "checked" : ""}>${lb}</label>`).join("")}</div>`;
-  const catPanel = `<div style="margin-bottom:22px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">${tourL("카테고리", "Category", "类别")}</div>
-      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tr-cat-all" ${f.cats.length === 0 ? "checked" : ""}>${tourL("전체", "All", "全部")}</label>
-      ${catsUsed.map((c) => `<label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:6px;cursor:pointer"><input type="checkbox" class="tr-cat" value="${escapeHtml(c.id)}" ${f.cats.includes(c.id) ? "checked" : ""}>${escapeHtml(tourTx(c, "name"))}</label>`).join("")}</div>`;
-  const filterPanel = `<aside class="ls-filter${lsFilterOpenCls()}" style="flex:0 0 216px;width:216px;border:1px solid #ececec;border-radius:10px;padding:18px 16px;align-self:flex-start">${lsFilterTgHtml()}${orderPanel}${catPanel}<button id="trReset" style="width:100%;border:1px solid #ddd;background:#fff;border-radius:6px;padding:9px;font-size:12.5px;cursor:pointer;color:#666">${tourL("초기화", "Reset", "重置")}</button></div></aside>`;
-  const listHtml = avail.length || sold.length
-    ? avail.map((r) => tourSearchCardHtmlF(r, date)).join("") + (sold.length ? `<div class="tr-sold-h">${tourL("예약마감", "Sold out", "已售罄")} (${sold.length})</div>` + sold.map((r) => tourSearchCardHtmlF(r, date)).join("") : "")
-    : `<div style="border:1px solid #ececec;border-radius:12px;padding:48px;text-align:center;color:#999;font-size:14px">${tourL("선택한 날짜에 예약 가능한 투어가 없습니다.", "No tours are available on the selected date.", "所选日期暂无可预订行程。")}</div>`;
-  app.innerHTML = topBar + `
-    <div style="max-width:1100px;margin:24px auto 60px;padding:0 24px">
-      <h1 style="font-size:22px;font-weight:800;color:#161b25;margin:0 0 4px">${tourL("검색 결과", "Search Result", "搜索结果")}</h1>
-      <p style="font-size:12.5px;color:#743ba3;margin:0 0 20px">${escapeHtml(tourL(`투어일 ${date} 기준 · 그날 예약 가능한 옵션`, `Tour date ${date} · options available on that day`, `出行日 ${date}`))}</p>
-      <div class="ls-layout" style="display:flex;gap:24px;align-items:flex-start">${filterPanel}
-        <div style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0"><div style="font-size:13px;color:#888">${tourL("총", "Total", "共")} ${avail.length + sold.length}${tourL("건", "", "条")}</div>${listHtml}</div>
-      </div></div>`;
-  wireSearchBar(app, cb);
-  app.querySelectorAll(".tr-order").forEach((r) => r.addEventListener("change", () => { f.order = r.value; render(); }));
-  app.querySelector(".tr-cat-all")?.addEventListener("change", () => { f.cats = []; render(); });
-  app.querySelectorAll(".tr-cat").forEach((c) => c.addEventListener("change", () => { f.cats = Array.from(app.querySelectorAll(".tr-cat:checked")).map((x) => x.value); render(); }));
-  app.querySelector("#trReset")?.addEventListener("click", () => { uiState.tourFilter = { order: "price_asc", cats: [] }; render(); });
-  // 카드 클릭 → 상세(날짜·옵션 미리 선택 + 옵션 박스 자동 스크롤)
-  app.querySelectorAll(".js-tr-scard").forEach((c) => c.addEventListener("click", () => {
+  const bar = renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0");
+  const groups = [{ key: "cats", title: tourL("카테고리", "Category", "类别"), type: "check", all: true, sel: f.cats, opts: catsUsed.map((c) => ({ v: c.id, label: tourTx(c, "name"), n: all.filter((r) => r.p.category_id === c.id).length })) }];
+  const cards = avail.map((r) => tourSearchCardHtmlF(r, date)).join("") + (sold.length ? `<div class="tr-sold-h">${tourL("예약마감", "Sold out", "已售罄")} (${sold.length})</div>` + sold.map((r) => tourSearchCardHtmlF(r, date)).join("") : "");
+  const n = avail.length + sold.length;
+  app.innerHTML = `<div class="srx">${srTopHtml("tour", bar, L)}
+    <div class="sr-main"><div class="sr-in-w">
+      ${srHeadHtml(tourL("하이원 리조트 투어", "Tours to High1 Resort", "前往High1度假村的旅游"), "", L, true)}
+      ${srLayoutHtml({ L, anim: srAnimOnce(`tour|${date}`), groups, sortOpts: [{ v: "price_asc", label: tourL("낮은 가격순", "Price: low to high", "价格从低到高") }, { v: "price_desc", label: tourL("높은 가격순", "Price: high to low", "价格从高到低") }], sortSel: f.order === "price_desc" ? "price_desc" : "price_asc",
+        count: `<b>${escapeHtml(tourL(`투어 옵션 ${n}개`, `${n} tour option${n === 1 ? "" : "s"}`, `共 ${n} 个选项`))}</b>`,
+        cards: n ? cards : "", showMap: true, active: f.cats.length, chipKey: "cats", showN: tourL(`${n}개 보기`, `Show ${n} options`, `查看 ${n} 个`),
+        empty: `<div class="sr-empty">${SR_IC("fillgray_info", "sr-empty-ic")}<h3>${escapeHtml(tourL("선택한 날짜에 예약 가능한 투어가 없습니다.", "No tours are available on the selected date.", "所选日期暂无可预订行程。"))}</h3><p>${escapeHtml(tourL("다른 날짜를 골라 보세요.", "Try choosing another date.", "请选择其他日期。"))}</p></div>` })}
+    </div></div></div>`;
+  const barRe = () => srBarSwap(app, () => renderSearchBar(cb.pax, cb.draft, cb.minYmd, L, "0"), (scope) => wireSearchBar(scope, Object.assign({}, cb, { rerender: barRe })));
+  wireSearchBar(app, Object.assign({}, cb, { rerender: barRe }));
+  srWire(app, {
+    chipKey: "cats",
+    rerender: () => render(),
+    onSort: (v) => { f.order = v; },
+    onReset: () => { uiState.tourFilter = { order: f.order, cats: [] }; },
+    onGroup: (key, v, on) => { if (v == null) f.cats = []; else f.cats = on ? [...new Set([...f.cats, v])] : f.cats.filter((x) => x !== v); },
+  });
+  // 카드 클릭 → 상세(날짜·옵션 미리 선택 + 옵션 박스 자동 스크롤) — 지금 동작 그대로
+  const go = (c) => {
     const pid = c.dataset.pid, oid = c.dataset.oid, isSold = c.dataset.sold === "1";
     const p = loadTourProductsF().find((x) => x.id === pid); const ctx = p && tourCtxF(p);
     const dayOk = p && tourVisibleOptionsF(p).some((o) => tourDayStateF(p, o, date, ctx).ok);
     uiState.tour = { pid, date: dayOk ? date : "", optId: isSold ? "" : oid, viewOpt: oid, qty: {}, month: date.slice(0, 7), open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, heroIdx: 0, scrollOpt: true,
       notice: !dayOk ? tourL(`${date}은(는) 모든 옵션이 예약마감입니다. 다른 날짜를 선택해 주세요.`, `All options are sold out on ${date}. Please choose another date.`) : isSold ? tourL("선택한 옵션은 이 날짜에 예약마감입니다. 다른 옵션을 선택해 주세요.", "The selected option is sold out on this date. Please choose another option.") : "" };
     location.hash = "#/tour/p/" + encodeURIComponent(pid);
-  }));
+  };
+  app.querySelectorAll(".js-tr-scard").forEach((c) => {
+    c.addEventListener("click", (e) => { if (e.target.closest(".lc-arr,.lc-dots")) return; go(c); });
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter") go(c); });
+  });
 }
 
 /* =====================================================================
@@ -6357,7 +6745,7 @@ function renderInfoFab() {
         ${item("#/info/shuttle-bus", BUS, infoL("셔틀버스", "Shuttle Bus", "班车"))}
         ${item("#/faq", FAQ, "FAQ")}
       </div>` : ""}
-      <button type="button" class="ifab-btn" aria-expanded="${infoFabOpen}" aria-label="${infoFabOpen ? "Close guide" : "Guide"}">${infoFabOpen ? '<span class="ifab-x">✕</span>' : '<svg class="ifab-cmp" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span class="ifab-txt">' + infoL("가이드", "Guide", "指南") + '</span><span class="ifab-caret" aria-hidden="true">▴</span>'}</button>
+      <button type="button" class="ifab-btn" aria-expanded="${infoFabOpen}" aria-label="${infoFabOpen ? "Close guide" : "Guide"}">${infoFabOpen ? '<span class="ifab-x">✕</span>' : '<svg class="ifab-cmp ifab-i" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="4.6" r="2.9"/><path d="M8.6 9.4h5.6c.6 0 1 .4 1 1v8.4h1.3c.6 0 1 .4 1 1v.8c0 .6-.4 1-1 1H8.3c-.6 0-1-.4-1-1v-.8c0-.6.4-1 1-1h1.3v-5.8H8.6c-.6 0-1-.4-1-1v-1.6c0-.6.4-1 1-1z"/></svg><span class="ifab-txt">' + infoL("가이드", "Guide", "指南") + '</span>'}</button>
     </div>`;
 }
 
@@ -6378,6 +6766,9 @@ function render() {
   if (window.__holdTimer) { clearInterval(window.__holdTimer); window.__holdTimer = null; }
   const { parts, path } = parseHash();
   const prevPath = uiState._lastHash;
+  // 검색 결과 화면 상태(디자인 3차 · 12-01) — 다른 화면으로 가면 닫고, 모바일 메뉴바 고정 해제 표시 지움
+  document.body.classList.remove("sr-page", "st-page");
+  if (uiState._lastHash !== path) { uiState.srEdit = false; uiState.srSheet = null; uiState.srSortOpen = false; uiState.srMap = false; uiState.prodOpen = false; uiState.srAnimKey = null; document.documentElement.style.overflow = ""; }
   // 페이지 이동(해시 변경) 시 티켓 상세 모달 닫힘
   if (uiState._lastHash !== undefined && uiState._lastHash !== path && uiState.ticketModal && uiState.ticketModal.open) {
     uiState.ticketModal.open = false;

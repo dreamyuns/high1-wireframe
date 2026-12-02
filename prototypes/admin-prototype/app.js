@@ -12359,3 +12359,15 @@ window.addEventListener("DOMContentLoaded", () => {
   ensureTourStores();
   boot();
 });
+
+/* 프런트 폴더 사진 경로 보정 (12-02) — 시드의 사진 경로는 프런트 기준(assets/d3/…)이라 어드민 폴더에서는 깨짐.
+   사진을 못 불러오면 프런트 폴더(../front-prototype/ · 배포 ../front/)에서 다시 찾는다. 업로드한 사진(Cloudinary·base64)에는 영향 없음 */
+window.addEventListener("error", (e) => {
+  const im = e.target; if (!im || im.tagName !== "IMG") return;
+  const raw = im.dataset.fxRaw || im.getAttribute("src") || ""; if (!/^(\.\/)?assets\//.test(raw)) return;
+  im.dataset.fxRaw = raw;
+  const tried = Number(im.dataset.fxTry || 0); const bases = ["../front-prototype/", "../front/"];
+  if (tried >= bases.length) return;
+  im.dataset.fxTry = String(tried + 1);
+  im.src = bases[tried] + raw.replace(/^\.\//, "");
+}, true);

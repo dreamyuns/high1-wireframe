@@ -6,12 +6,12 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <title>High1 Front Bridge v0.8.130</title>
+    <title>High1 Front Bridge v0.8.151</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261201c" />
-    <link rel="stylesheet" href="design-d.css?v=20261201c" />
+    <link rel="stylesheet" href="styles.css?v=20261202r" />
+    <link rel="stylesheet" href="design-d.css?v=20261202r" />
   </head>
   <body>
     <header class="topbar">
@@ -86,10 +86,10 @@
     <!-- 숙소 안내/정책/위치 레이어 -->
     <aside id="placeLayer" class="layer hidden" aria-hidden="true">
       <div class="layer-head">
-        <h2 id="placeLayerTitle">숙소 정보</h2>
-        <button type="button" id="placeLayerClose" class="icon-btn" aria-label="닫기">✕</button>
+        <h2 id="placeLayerTitle" class="pl-vh">숙소 정보</h2>
+        <div id="placeLayerTabs" class="layer-tabs" role="tablist"></div>
+        <button type="button" id="placeLayerClose" class="icon-btn" aria-label="닫기"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
-      <div id="placeLayerTabs" class="layer-tabs"></div>
       <div id="placeLayerBody" class="layer-body"></div>
     </aside>
     <div id="placeLayerBackdrop" class="backdrop hidden"></div>
@@ -141,6 +141,6 @@
     </footer>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
-    <script src="app.js?v=20261201c"></script>
+    <script src="app.js?v=20261202r"></script>
   </body>
 </html>
