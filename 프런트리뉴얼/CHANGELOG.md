@@ -71,7 +71,11 @@ Features and policies are unchanged unless listed below.
 - My bookings detail: two-column frame with the right policy / payment boxes; mobile policy position; barcode, itinerary, edit and cancel popups in the new design; itinerary banner.
 - English wording `Travellers` instead of `Bookers`.
 
-**Documents:** ① ② ③ v1.1 (covering all changes up to this version) will follow shortly in this folder.
+**Documents:** ① ② ③ v1.1 (2026-12-03) are now in this folder and cover all changes up to v0.8.162:
+
+- `High1-OTA-Front-Renewal-1-Change-Summary-v1.1-en.md`
+- `High1-OTA-Front-Renewal-2-Design-Guide-v1.1-en.md`
+- `High1-OTA-Front-Renewal-3-Screen-Spec-v1.1-en.md`
 
 ---
 
