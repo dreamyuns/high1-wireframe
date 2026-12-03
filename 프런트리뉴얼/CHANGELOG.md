@@ -12,6 +12,69 @@ Newest changes are at the top.
 
 ---
 
+## 2026-12-03 — Prototype v0.8.159
+
+Tour detail and My bookings (list and detail) now follow the 3rd design guide. With this, all screens of the renewal are done.
+Features and policies are unchanged unless listed below.
+
+**Tour detail**
+
+- Overview: three facts (Languages · Tour type · Meeting) + green conditions line, then the `Description` box (3 lines + Show more).
+- `Tour date & options` in three steps:
+  - ① Date: calendar with 2 months on PC and tablet, 1 month on mobile. Bookable days have a purple dot, sold-out days a grey dot. Booking closes the day before the tour.
+  - ② Option: one row per option (letter circle + option name on one line, no price — same as live). Options stay disabled until a date is chosen. The selected option has a 2 px purple border.
+  - ③ Quantity: the header shows `date · option` on a light purple background; rows per quantity type with − / +. Remaining seats and the 20 limit work as before.
+- Automatic scroll to the next step, only the first time for each step on a page visit: choosing a date the first time scrolls to ② (or ③ if the option is still valid); choosing an option the first time scrolls to ③. After [Reset] it works once again. Returning to the same tour does not scroll.
+- Coming from a search result card: date and option available → opens at ③; option sold out → ②; all options sold out → ①. The sold-out / reset notice is shown right above the step the page moves to.
+- PC right box `Your tour`: empty = MEMBER RATE lowest price + free-cancellation line + [Select options]; filled = date · time · option, quantity lines, total, [Book now], free-cancellation deadline. Tablet · mobile: bottom bar + sheet (same as tickets).
+- Itinerary: option tabs (grey bar) → vertical timeline (time | dot | content) with [Expand] / [Collapse]. No tour-type text in the itinerary header. Included / Not included in two columns.
+- Story is folded (Show more). Guide and Policy are text boxes; Policy starts with the green cancellation box. Bullet lists inside these boxes have a 20 px left padding.
+- Seed data (prototype only): the two tours now use the live products, options, quantity types, prices, texts and photos. Day tour option D no longer exists.
+
+**My bookings — list**
+
+- Head `MY PAGE` · `My bookings` → status tabs with counts (Upcoming · Past · Cancelled) → product chips (All · Stays · Tickets · Tours) → cards (2 columns on PC, 1 column on tablet and mobile).
+- The whole card is a link to the detail. There is no price row and no [View details] button. On PC the card lifts 4 px with a shadow on hover.
+- Card: type icon + status badge, booking/order number and booking date, photo (D-day badge on upcoming), name and option, then the information lines across the full card width under the photo.
+- Ticket card: name = first product + ` +2 more`; information = `3 products · 6 tickets` (no validity period).
+- Past cards keep the same colours as Upcoming. Only Cancelled cards are grey.
+- No Join / Private tag and no package ticket-usage tag on the cards.
+
+**My bookings — detail (stay · ticket · tour)**
+
+- Common frame: [‹ Back to My bookings] → title → left boxes (summary · product · usage information · guest/buyer/travellers · notice · customer support · change history) + right boxes (Cancellation policy · Payment).
+- Mobile: the Cancellation policy box moves into the body — stays: above Stay details; tickets: above Your tickets; tours: below the itinerary banner and above Booking info. Payment stays at the bottom.
+- The free-cancellation line in the cancel row is green for stays, tickets and tours. The first line of the tour cancellation policy is always green.
+- Ticket: the "Products in this order" box is removed. Each ticket row has two lines: number, then `Valid : start – end`. [Show barcode] opens the new barcode popup (product · ticket · Valid → barcode card with number → tip → ‹ n / N ›, swipe supported).
+- Tour: an itinerary banner `View itinerary` sits below the product box and above Booking info (PC and mobile). The itinerary popup: PC centered (1040 px), tablet / mobile bottom sheet; timeline on the left with per-step fold and [Expand] / [Collapse]; Included / Not included on the right (3 items + Show all).
+- Edit popups (guest info · buyer info · tour booking info · travellers): one field per row (same as live); only phone code + number and messenger app + ID stay side by side. PC centered 640 px, tablet / mobile bottom sheet. [Close] / [Save].
+- Cancel popups: stay / package = product row, amount paid · cancellation fee · refund, green note, [Keep booking] / [Cancel booking]. Ticket and tour = quantity rows with − / + and the same totals, then the confirmation popup in the same design.
+- Customer support box: WhatsApp `+82 10 3279 1687` · `cs@high1global.com` (same as live).
+- Ticket detail breadcrumb: the first item `Tickets` is plain text and cannot be clicked.
+
+**Wording**
+
+- Tour "Bookers" is renamed **"Travellers"** in all English texts (tour booking page, booking confirmation, My bookings detail, edit popup, notices). Korean and Chinese texts are unchanged.
+
+**Other**
+
+- Ticket cart (PC, empty state): the two benefit lines are removed.
+
+**Prototype only — do not build**
+
+- `Mark as used on-site (prototype only)` link in the barcode popup.
+
+**Differences from live (please apply)**
+
+- Tour detail: three-step date → option → quantity layout with the automatic scroll rules above; itinerary timeline; Your tour box / bottom bar.
+- My bookings list: status tabs + product chips, card layout, whole card clickable, no price row.
+- My bookings detail: two-column frame with the right policy / payment boxes; mobile policy position; barcode, itinerary, edit and cancel popups in the new design; itinerary banner.
+- English wording `Travellers` instead of `Bookers`.
+
+**Documents:** ① ② ③ v1.1 (covering all changes up to this version) will follow shortly in this folder.
+
+---
+
 ## 2026-12-02 — Prototype v0.8.151 (Admin v0.7.85)
 
 Search results, stay detail, room information popup and ticket detail now follow the 3rd design guide.

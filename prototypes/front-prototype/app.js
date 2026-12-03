@@ -1161,7 +1161,7 @@ function recViewF(it, pool, L) {
 }
 function dPriceHtml(v, L) {
   if (v.price == null) return `<div class="d-price"><span class="pl">${escapeHtml(v.pl)}</span><span class="amount"><span class="til">${escapeHtml(L("요금 문의", "Ask price"))}</span></span></div>`;
-  return `<div class="d-price"><span class="pl">${escapeHtml(v.pl)}</span><span class="amount"><span class="amt">${dAmt(v.price)}</span><span class="cur">KRW</span><span class="til">~</span></span></div>`;
+  return `<div class="d-price"><span class="pl">${escapeHtml(v.pl)}</span><span class="amount"><span class="cur">KRW</span><span class="amt">${dAmt(v.price)}</span><span class="til">~</span></span></div>`;
 }
 function dCardF(it, pool, L) {
   const v = recViewF(it, pool, L);
@@ -1182,7 +1182,7 @@ function dTileF(it, pool, L) {
   return `<article class="d-tile rec-card ${v.cls}" ${v.attr}>${v.img ? `<img src="${escapeHtml(v.img)}" alt="" loading="lazy">` : ""}<div class="scrim"></div>
     ${v.sold ? `<span class="d-badge sold badge-k">${escapeHtml(L("매진", "Sold Out"))}</span>` : v.badge ? `<span class="d-badge badge-k">${escapeHtml(v.badge)}</span>` : ""}
     <div class="bottom"><div class="copy">${v.ovl || v.kind ? `<div class="d-ovl-row">${v.ovl ? `<span class="d-ovl ovl">${escapeHtml(v.ovl)}</span>` : ""}${v.kind || ""}</div>` : ""}<span class="name">${escapeHtml(v.title)}</span>
-      ${v.price != null ? `<span class="tp"><span class="from">${escapeHtml(String(v.pl).toUpperCase())}</span><span class="amt">${dAmt(v.price)}</span><span class="cur">KRW ~</span></span>` : `<span class="tp tp-empty"></span>`}</div>
+      ${v.price != null ? `<span class="tp"><span class="from">${escapeHtml(String(v.pl).toUpperCase())}</span><span class="cur">KRW</span><span class="amt">${dAmt(v.price)}</span><span class="cur">~</span></span>` : `<span class="tp tp-empty"></span>`}</div>
       <span class="d-btn-white">${escapeHtml(ctaTxt)}</span></div></article>`;
 }
 
@@ -2232,9 +2232,9 @@ function renderPlaceLayer() {
   } else {
     const ld = String(localizeField(place, "location_detail") || "").trim();
     body.innerHTML = `<section class="pl-pane"><h2>${Lp("위치", "Location")}</h2>
-      <button type="button" class="pl-map" data-pl-map aria-label="Resort map"><img src="assets/d3/resort-map.jpg" alt=""><span class="pl-map-b">${Lp("리조트 지도", "Resort map")}</span></button>
       <div class="pl-box pl-addr"><span class="pl-pin">${SR_IC("fill_pin", "pl-pin-ic")}</span><div class="pl-addr-t"><span class="lc-pk">${Lp("주소", "Address")}</span><p>${escapeHtml(plAddr || "-")}</p></div>
         <div class="pl-btns"><a class="d-btn-primary pl-gmap" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(plAddr)}" target="_blank" rel="noopener">${Lp("구글 지도에서 보기", "Open in Google Maps")}</a><button type="button" class="d-btn-outline pl-copy" data-pl-copy>${Lp("주소 복사", "Copy address")}</button></div></div>
+      <button type="button" class="pl-map" data-pl-map aria-label="Resort map"><img src="assets/d3/resort-map.jpg" alt=""><span class="pl-map-b">${Lp("리조트 지도", "Resort map")}</span></button>
       ${ld ? `<div class="pl-box tkf-detail-html">${richTextOrParagraph(ld, "")}</div>` : ""}</section>`;
     body.querySelector("[data-pl-copy]")?.addEventListener("click", (e) => { try { navigator.clipboard.writeText(plAddr); } catch (er) {} const b = e.currentTarget; b.textContent = uiState.lang === "en" ? "Copied" : "복사했습니다"; setTimeout(() => { b.textContent = uiState.lang === "en" ? "Copy address" : "주소 복사"; }, 1600); });
     body.querySelector("[data-pl-map]")?.addEventListener("click", () => { uiState.placeLayer.open = false; renderPlaceLayer(); uiState.srMap = true; render(); });
@@ -2822,6 +2822,8 @@ function specGroupsMap() {
   map.forEach((g) => g.rows.sort((a, b) => (a.level || 0) - (b.level || 0)));
   return map;
 }
+/** 티켓 사용기간 표기 — 사이트 날짜 규칙(2026.12.01 – 2027.03.31 · PO 12-03) */
+function tkValidF(r) { const d = (x) => (x ? String(x).replace(/-/g, ".") : "-"); return `${d(r && r.use_start_date)} – ${d(r && r.use_end_date)}`; }
 function ticketTopCats() { return loadTicketCategories().filter((c) => !c.parent_id).sort((a, b) => (a.order || 0) - (b.order || 0)); }
 function ticketCatByKo(ko) { return loadTicketCategories().find((c) => c.name_ko === ko && !c.parent_id); }
 /** 카테고리 체인 노출 여부 — 1뎁스 미노출 시 하위 2뎁스·상품 강제 미노출(Cascade) */
@@ -2945,7 +2947,7 @@ function ticketCardHtml(p, gmap, L) {
   const img = ticketImg(p);
   const min = ticketMinPrice(p, gmap);
   const rows = productRows(p, gmap);
-  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "";
+  const useP = rows.length ? `${tkValidF(rows[0])}` : "";
   const lvls = rows.map((r) => escapeHtml(r.coupon_name)).join(" · ");
   return `<article class="tkf-hcard" data-tid="${escapeHtml(p.id)}">
     <div class="tkf-hcard-img">${img ? `<img src="${escapeHtml(img)}" alt="">` : `<div class="tkf-noimg">No Image</div>`}</div>
@@ -3104,7 +3106,7 @@ function ticketProductCardHtml(p, gmap, L) {
   const margin = getTicketMarginFront(p.spec_coupon_id);
   const cat = ticketCatByKo(p.category_1) || {};
   const catLabel = ticketCatEnLabel(p);
-  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "-";
+  const useP = rows.length ? `${tkValidF(rows[0])}` : "-";
   // 썸네일 (이미지 여러 장이면 이전/다음)
   const imgs = ticketGallery(p);
   let idx = uiState.cardImgIdx[p.id] || 0; if (idx >= imgs.length) idx = 0; uiState.cardImgIdx[p.id] = idx;
@@ -3136,7 +3138,7 @@ function ticketProductCardHtml(p, gmap, L) {
 function srTicketCardHtml(p, gmap, L) {
   const rows = productRows(p, gmap);
   const margin = getTicketMarginFront(p.spec_coupon_id);
-  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "-";
+  const useP = rows.length ? `${tkValidF(rows[0])}` : "-";
   const imgs = ticketGallery(p);
   const min = ticketMinPrice(p, gmap);
   return `<article class="lc lc-go js-tk-card" data-cat="${escapeHtml(p.category_1)}" data-pid="${escapeHtml(p.id)}" tabindex="0">
@@ -3222,11 +3224,11 @@ function tkfSetQty(pid, level, delta) {
 function ticketBridgeProductRow(p, gmap, L) {
   const g = gmap.get(p.spec_coupon_id); const margin = getTicketMarginFront(p.spec_coupon_id);
   const img = ticketImg(p); const rows = productRows(p, gmap);
-  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "";
+  const useP = rows.length ? `${tkValidF(rows[0])}` : "";
   const opt = rows.map((r) => {
     const sell = ticketLevelSell(r, margin); const q = tkfCartQty(p.id, r.level);
     const _lbl = ticketLevelLabel(r.level, r.level_name, L);
-    return `<div class="tkf-optrow${q > 0 ? " in-cart" : ""}"><span class="tkf-optlabel"><b>${escapeHtml(r.coupon_name || _lbl)}</b>${r.use_start_date ? `<span class="tko-vd">${SR_IC("fillgray_calendar", "tko-ic")}${escapeHtml(r.use_start_date)} ~ ${escapeHtml(r.use_end_date || "")}</span>` : ""}</span><span class="tkf-optprice">${formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="-1" ${q <= 0 ? "disabled" : ""}>−</button><span>${q}</span><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="1">+</button></span></div>`;
+    return `<div class="tkf-optrow${q > 0 ? " in-cart" : ""}"><span class="tkf-optlabel"><b>${escapeHtml(r.coupon_name || _lbl)}</b>${r.use_start_date ? `<span class="tko-vd">${SR_IC("fillgray_calendar", "tko-ic")}${escapeHtml(tkValidF(r))}</span>` : ""}</span><span class="tkf-optprice">${formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="-1" ${q <= 0 ? "disabled" : ""}>−</button><span>${q}</span><button type="button" class="tkf-pqbtn" data-pid="${escapeHtml(p.id)}" data-lv="${r.level}" data-d="1">+</button></span></div>`;
   }).join("");
   return `<div class="tkf-pcard" data-pid="${escapeHtml(p.id)}">
     <div class="tkf-hcard-title">${escapeHtml(p.name_en)}</div>
@@ -3274,7 +3276,6 @@ function ticketCartHtml(gmap, L, minPrice) {
   const head = `<div class="tkc-h"><h3>${SR_IC("fill_ticket", "tkc-hic")}${L("장바구니", "Cart")}</h3>${d.nLines > 1 ? `<button type="button" class="tkc-clr" data-tk-clear>${L("모두 지우기", "Clear all")}</button>` : ""}</div>`;
   if (!d.items.length) return `<div class="tkf-cart tkc">${head}
     <div class="tkc-pv"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${srAmtHtml(minPrice || 0, "", true)}</div>
-    <ul class="tkc-perks"><li class="ok">${SR_CHECK}<span>${L("외국인 특별 할인 · 현장가 대비 최대 30~35%", "Special foreigner discount · up to 30–35% off on-site prices")}</span></li><li>${SR_CHECK}<span>${L("모바일 바코드 · 스키하우스에서 교환", "Mobile barcode · exchange at the Ski House")}</span></li></ul>
     <p class="tkc-empty">${L("장바구니가 비었습니다. + 로 티켓을 담으세요.", "Your cart is empty. Use + to add tickets.")}</p>
     <button type="button" class="d-btn-primary tkc-go" data-tk-go>${L("티켓 선택", "Select tickets")}</button></div>`;
   return `<div class="tkf-cart tkc">${head}<div class="tkc-items">${d.groups}</div>
@@ -3339,7 +3340,7 @@ function renderTicketBridge(app, catKo) {
     <div class="st-w">
       ${subs.length ? `<div class="st-seg" role="group" aria-label="Ticket type">${subs.map((s) => `<button type="button" class="place-tab-btn" data-sub="${escapeHtml(s.name_ko)}" aria-pressed="${!!(activeSub && activeSub.id === s.id)}">${escapeHtml(uiState.lang === "en" ? (s.name_en || s.name_ko) : s.name_ko)}</button>`).join("")}</div>` : ""}
       <div class="st-head">
-        <nav class="st-kick tk-crumb" aria-label="Breadcrumb"><a href="#/ticket/search">${escapeHtml(L("티켓", "Tickets"))}</a>${SR_CHEV_R}<span>${escapeHtml(catName)}</span>${subName ? `${SR_CHEV_R}<span>${escapeHtml(subName)}</span>` : ""}</nav>
+        <nav class="st-kick tk-crumb" aria-label="Breadcrumb"><span>${escapeHtml(L("티켓", "Tickets"))}</span>${SR_CHEV_R}<span>${escapeHtml(catName)}</span>${subName ? `${SR_CHEV_R}<span>${escapeHtml(subName)}</span>` : ""}</nav>
         <h1 class="st-h1">${escapeHtml(subName ? `${catName} · ${subName}` : catName)}</h1>
       </div>
       ${heroImg ? `<div class="tk-banner"><picture>${(() => { const m = ((cat && cat.hero_image_meta) || [])[0] || {}; return `${m.data_url_m ? `<source media="(max-width:767px)" srcset="${escapeHtml(m.data_url_m)}">` : ""}${m.data_url_t ? `<source media="(max-width:1023px)" srcset="${escapeHtml(m.data_url_t)}">` : ""}`; })()}<img src="${escapeHtml(heroImg)}" alt=""></picture></div>` : ""}
@@ -3429,7 +3430,7 @@ function renderTicketModal() {
   const g = gmap.get(p.spec_coupon_id); const margin = getTicketMarginFront(p.spec_coupon_id);
   const cat = ticketCatByKo(p.category_1) || {};
   const rows = productRows(p, gmap);
-  const useP = rows.length ? `${rows[0].use_start_date} ~ ${rows[0].use_end_date}` : "-";
+  const useP = rows.length ? `${tkValidF(rows[0])}` : "-";
   const gallery = ticketGallery(p);
   const priceRows = rows.map((r) => { const lbl = ticketLevelLabel(r.level, r.level_name, L); return `<tr><td>${escapeHtml(r.coupon_name)}${lbl ? ` <span style="color:#999">· ${lbl}</span>` : ""}</td><td style="text-align:right">${formatWon(ticketLevelSell(r, margin))}</td><td style="text-align:right;color:#888;font-size:12px;white-space:nowrap">${escapeHtml(r.use_start_date)} ~ ${escapeHtml(r.use_end_date)}</td></tr>`; }).join("");
   root.innerHTML = `
@@ -4401,7 +4402,7 @@ function renderBookingDone(app) {
 
 /* ═══════════════════ 마이페이지 (예약 통합 목록·상세·취소) — 로그인 필수 ═══════════════════ */
 /** 고객센터 정보 (프로토타입 — 실제 값은 정책 확정 후 반영) */
-const SUPPORT_INFO = { phone: "1588-7789", email: "help@high1.com", hours_ko: "연중무휴 09:00 ~ 18:00", hours_en: "Daily 09:00 – 18:00" };
+const SUPPORT_INFO = { phone: "1588-7789", wa: "+82 10 3279 1687", email: "cs@high1global.com", hours_ko: "연중무휴 09:00 ~ 18:00", hours_en: "Daily 09:00 – 18:00" }; // wa·email = 라이브 마이페이지 고객센터와 같음(12-03 개발환경 확인)
 
 function fmtDateTime(iso) {
   if (!iso) return "-";
@@ -4492,8 +4493,131 @@ function myBookingItems(email) {
   return items;
 }
 
+/* ═══ 마이페이지 예약 목록·상세 — 디자인 3차 High1_MyBookings.html (PO 12-03) ═══
+ * 기능·정책은 기존 그대로(숙소 취소 · 패키지 쿠폰 · 티켓 바코드·부분취소 · 투어 수량 취소·수정·일정표 · D-day · 정보 수정).
+ * 모양만 시안대로 바꿈.
+ * 목록 = 머리(MY PAGE · My bookings) → 상태 탭(개수) → 상품 칩 → 카드 2열(태블릿·모바일 1열)
+ * 상세 = 왼쪽 상자(요약 → 상품 → 이용 정보 → 고객 정보 → 안내 → 고객센터 → 변경 이력) + 오른쪽(취소 규정 · 결제) */
+const mbLoc = () => ({ ko: "ko-KR", zh: "zh-CN" }[uiState.lang] || "en-US");
+function mbDateF(ymd, wd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return ymd || "-";
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(mbLoc(), { year: "numeric", month: "short", day: "numeric", ...(wd ? { weekday: "short" } : {}) });
+}
+function mbDtF(iso) {
+  if (!iso) return "-"; const d = new Date(iso); if (isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.toLocaleDateString(mbLoc(), { year: "numeric", month: "short", day: "numeric" })}, ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+const MB_FI = (n) => SR_IC(n, "mb-fi");
+const MB_CHEV = `<svg class="mb-ar" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.9165 5L12.9165 10L7.9165 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const MB_BACK = `<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.0835 5L7.0835 10L12.0835 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const mbSt = (cls, label) => `<span class="mb-st mb-${cls}">${escapeHtml(label)}</span>`;
+function mbTy(kind, pkg) {
+  const [l, i] = pkg ? [tourL("패키지", "Package", "套餐"), "fill_bed"] : ({ acc: [tourL("숙소", "Stay", "住宿"), "fill_bed"], ticket: [tourL("티켓", "Ticket", "门票"), "fill_ticket"], tour: [tourL("투어", "Tour", "行程"), "fill_bus"] }[kind]);
+  return `<span class="mb-ty">${MB_FI(i)}${escapeHtml(l)}</span>`;
+}
+const mbKv = (rows) => `<ul class="mb-kv">${rows.filter(Boolean).map(([k, v, sub]) => `<li><span>${escapeHtml(k)}</span><b>${v}${sub ? `<small class="mb-sub">${escapeHtml(sub)}</small>` : ""}</b></li>`).join("")}</ul>`;
+const mbNote = (t) => `<div class="mb-note">${MB_FI("fillgray_info")}<span>${escapeHtml(t)}</span></div>`;
+const mbLn = (k, v, em) => `<div class="mb-ln"><span>${escapeHtml(k)}${em ? ` <em>(${escapeHtml(em)})</em>` : ""}</span><b>${v}</b></div>`;
+/** 고객센터 상자 — 연락처는 라이브 사이트와 같음(WhatsApp · CS 이메일 · 12-03 확인) */
+function mbSupportHtml() {
+  return `<section class="mb-box mb-help"><h2>${tourL("고객센터", "Customer support", "客服")}</h2>
+    ${mbKv([[tourL("연락처", "Contact number", "联系电话"), `<a href="https://wa.me/${SUPPORT_INFO.wa.replace(/\D/g, "")}" target="_blank" rel="noopener">${escapeHtml(SUPPORT_INFO.wa)}</a>`, "WhatsApp"], [tourL("이메일", "Email", "邮箱"), `<a href="mailto:${escapeHtml(SUPPORT_INFO.email)}">${escapeHtml(SUPPORT_INFO.email)}</a>`]])}
+    <p class="mb-hint">${tourL("결제 확인 · 예약 변경 · 취소는 고객센터로 문의해 주세요.", "Contact support for payment confirmation, booking changes, or cancellation.", "如需确认付款、变更或取消预订，请联系客服。")}</p></section>`;
+}
+function mbSumHtml(kind, pkg, badges, ids) {
+  return `<section class="mb-box mb-sum"><div class="mb-top">${mbTy(kind, pkg)}${badges}</div><ul class="mb-ids">${ids.filter(Boolean).map(([k, v]) => `<li><span>${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></li>`).join("")}</ul></section>`;
+}
+function mbNoticeHtml(title, lead, desc) {
+  return `<section class="mb-box mb-notice"><h2>${escapeHtml(title)}</h2><p class="mb-lead">${escapeHtml(lead)}</p><p>${escapeHtml(desc)}</p><p>${escapeHtml(tourL("아래 예약 내용을 확인해 주세요. 도움이 필요하면 고객센터로 문의해 주세요.", "Please review the details below. Contact High1 support if you need assistance.", "请查看以下内容。如需帮助，请联系客服。"))}</p></section>`;
+}
+/** 취소 규정 상자 — 줄 = [ok(초록 체크) | off(회색 체크) | non(굵은 글) | info, 글] */
+function mbPolHtml(lines) {
+  const ic = { ok: "fillgreen_check", off: "fillgray_check", non: "fillgray_info", info: "fillgray_info" };
+  return `<section class="mb-box mb-pol"><h2>${tourL("취소 규정", "Cancellation policy", "取消政策")}</h2>${lines.filter(Boolean).map(([c, t]) => `<p class="mb-p-${c}">${MB_FI(ic[c])}<span>${escapeHtml(t)}</span></p>`).join("")}</section>`;
+}
+const mbPolM = (h) => h.replace('class="mb-box mb-pol"', 'class="mb-box mb-pol mb-only-m"'); // 모바일 = 본문 안(숙소 Stay details 위 · 티켓 Your tickets 위 · 투어 Booking info 위)
+const mbPolS = (h) => h.replace('class="mb-box mb-pol"', 'class="mb-box mb-pol mb-hide-m"');
+function mbPayHtml(rowsHtml, total, refund, refL) {
+  return `<section class="mb-box mb-pay"><h2>${tourL("결제", "Payment", "付款")}</h2>${rowsHtml}
+    <div class="mb-tot"><span>${tourL("합계", "Total", "合计")}</span><b>${formatWon(total)}</b></div>
+    ${refund ? `<div class="mb-ln mb-ref"><span>${tourL("환불", "Refunded", "已退款")} (${escapeHtml(refL)})</span><b>−${formatWon(refund)}</b></div><div class="mb-ln mb-net"><span>${tourL("실 결제금액", "Net paid", "实付金额")}</span><b>${formatWon(total - refund)}</b></div>` : ""}
+    <p class="mb-meth">${tourL("결제수단", "Payment method", "付款方式")} · ${tourL("신용카드 (목업)", "Credit card (mock)", "信用卡（模拟）")}</p></section>`;
+}
+function mbPageHtml(title, col, side) {
+  return `<div class="mbx st-w"><div class="mb-head"><a class="mb-back" href="#/mypage">${MB_BACK}${tourL("나의 예약으로", "Back to My bookings", "返回我的预订")}</a><h1>${escapeHtml(title)}</h1></div>
+    <div class="mb-det"><div class="mb-col">${col}</div><aside class="mb-col mb-side">${side}</aside></div></div>`;
+}
+/** 쿠폰 목록(티켓 주문 · 패키지 공용) — 상태 칩(개수) → 상품별 묶음 → 미사용 = [Show barcode] / 그 외 = 상태 표시 */
+function mbCouponsHtml(cs, tab, attr) {
+  const by = { SOLD: [], USED: [], CANCELLED: [] }; cs.forEach((c) => (by[c.status] || (by[c.status] = [])).push(c));
+  const lab = { SOLD: tourL("미사용", "Unused", "未使用"), USED: tourL("사용완료", "Used", "已使用"), CANCELLED: tourL("취소", "Cancelled", "已取消") };
+  const list = by[tab] || [];
+  const order = [], byP = new Map();
+  list.forEach((c) => { if (!byP.has(c.product_id)) { byP.set(c.product_id, []); order.push(c.product_id); } byP.get(c.product_id).push(c); });
+  const nm = (c) => [ticketLevelLabel(c.level, c.level_name, (ko, en) => tourL(ko, en)), c.coupon_name].filter(Boolean).join(" · ");
+  const groups = !list.length ? `<div class="mb-cp-empty">${escapeHtml(tourL(`${lab[tab]} 티켓이 없습니다`, `No ${lab[tab].toLowerCase()} tickets`, `暂无${lab[tab]}门票`))}</div>`
+    : order.map((pid) => { const g = byP.get(pid).slice().sort((a, b) => (a.level - b.level) || String(a.coupon_no).localeCompare(String(b.coupon_no)));
+      return `<div class="mb-cg"><div class="mb-cg-h"><b>${escapeHtml(g[0].product_name || "")}</b><span>${escapeHtml(tourL(`${g.length}장`, `${g.length} ticket${g.length > 1 ? "s" : ""}`, `${g.length}张`))}</span></div>
+        ${g.map((c) => `<div class="mb-cp${c.status === "SOLD" ? "" : " mb-dim"}"><div class="mb-tx"><b>${escapeHtml(nm(c))}</b><small>${escapeHtml(c.coupon_no)}</small><small>${escapeHtml(tourL("사용기간", "Valid", "有效期"))} : ${escapeHtml(mbDateF(c.use_start_date))} – ${escapeHtml(mbDateF(c.use_end_date))}${c.status === "USED" && c.used_at ? ` · ${escapeHtml(tourL("사용", "Used", "使用"))} ${escapeHtml(mbDtF(c.used_at))}` : ""}</small></div>
+          ${c.status === "SOLD" ? `<button type="button" class="mb-btn mb-btn-d js-mb-bc" data-bc="${escapeHtml(c.coupon_no)}" data-pid="${escapeHtml(c.product_id)}">${tourL("바코드 보기", "Show barcode", "显示条码")}</button>` : mbSt("off", lab[c.status] || c.status)}</div>`).join("")}</div>`; }).join("");
+  return `<div class="mb-chips" role="group" aria-label="Ticket status">${["SOLD", "USED", "CANCELLED"].map((k) => `<button type="button" class="mb-chip" ${attr}="${k}" aria-pressed="${tab === k}">${escapeHtml(lab[k])} ${by[k].length}</button>`).join("")}</div>${groups}
+    ${tab === "SOLD" && list.length ? mbNote(tourL("[바코드 보기]를 눌러 현장 POS·키오스크에서 스캔하세요. 티켓 1장 = 1인 1영업장.", "Tap Show barcode and scan it at the on-site POS or kiosk. One ticket = one person, one venue.", "点击[显示条码]，在现场POS或自助机扫描。1张门票 = 1人1个场所。")) : ""}`;
+}
+function tourMoneyF(o) {
+  const cx = o.cancelled || [];
+  const gross = (o.qty || []).reduce((s, q) => s + (q.sell_price || 0) * (q.count || 0), 0) + cx.reduce((s, c) => s + (c.sell_price || 0) * (c.count || 0), 0);
+  const refund = cx.reduce((s, c) => s + (c.refund != null ? Number(c.refund) : c.sell_price * c.count), 0);
+  return { gross, refund };
+}
+
+/** 목록 카드 데이터 — myBookingItems 항목에 시안 카드용 값(상태 · 작은 글 · 이름 · 정보 줄 · 금액)을 더함 */
+function mbItemF(it) {
+  const P = (ko, en) => tourL(ko, en);
+  if (it.kind === "acc") {
+    const r = loadJson(STORAGE_RESV, []).find((x) => x.code === it.id) || {};
+    const st = r.status === "CANCELLED" ? ["off", tourL("취소완료", "Cancelled", "已取消")] : r.status === "PENDING" ? ["wait", tourL("예약 대기", "Pending", "待确认")] : ["ok", tourL("확정", "Confirmed", "已确认")];
+    const n = r.nights || daysBetweenYmd(r.checkin, r.checkout) || 0;
+    return { ...it, st, small: r.place_name || "", name: r.room_name || r.product_name || "-",
+      line: r.product_name ? `<span class="mb-plan">${escapeHtml(r.product_name)}</span>` : "",
+      meta: [["fillgray_calendar", `<b>${escapeHtml(mbDateF(r.checkin))} – ${escapeHtml(mbDateF(r.checkout))}</b> · ${escapeHtml(tourL(`${n}박`, `${n} night${n > 1 ? "s" : ""}`, `${n}晚`))}`], ["fillgray_users", escapeHtml(paxSummary(r.pax, P))]]
+        .concat(it.pkg ? [["fillgray_ticket", escapeHtml(tourL(`티켓 ${it.pkgQty}장`, `${it.pkgQty} ticket${it.pkgQty > 1 ? "s" : ""}`, `门票${it.pkgQty}张`))]] : []),
+      pay: r.status === "CANCELLED" ? [tourL("환불", "Refunded", "已退款"), r.refund_amount || 0] : [tourL("합계", "Total", "合计"), r.amount_sell || 0], dday: checkinDdayLabel(r.checkin, P) };
+  }
+  if (it.kind === "ticket") {
+    const o = loadTicketOrders().find((x) => x.order_no === it.id) || {};
+    const cs = loadTicketCoupons().filter((c) => c.order_no === it.id);
+    const allC = cs.length > 0 && cs.every((c) => c.status === "CANCELLED"), anyC = cs.some((c) => c.status === "CANCELLED");
+    const st = allC ? ["off", tourL("취소완료", "Cancelled", "已取消")] : anyC ? ["part", tourL("부분취소", "Partly cancelled", "部分取消")] : ["ok", tourL("결제완료", "Paid", "已付款")];
+    const pids = [...new Set(cs.map((c) => c.product_id))]; const first = (o.items && o.items[0]) || {};
+    const s0 = cs.map((c) => c.use_start_date).filter(Boolean).sort()[0], e0 = cs.map((c) => c.use_end_date).filter(Boolean).sort().pop();
+    const gross = cs.reduce((a, c) => a + (c.sell || 0), 0), refund = o.refund_amount || 0;
+    const p = loadTicketProducts().find((x) => x.id === (first.product_id || pids[0])); const cat = p && ticketCatByKo(p.category_1);
+    return { ...it, st, small: cat ? (cat.name_en || cat.name_ko || "") : "", name: (first.product_name || (cs[0] && cs[0].product_name) || "-") + (pids.length > 1 ? tourL(` 외 ${pids.length - 1}개`, ` +${pids.length - 1} more`, ` 等${pids.length}个`) : ""), line: "",
+      meta: [["fillgray_ticket", escapeHtml(tourL(`상품 ${pids.length}개 · 티켓 ${cs.length}장`, `${pids.length} product${pids.length > 1 ? "s" : ""} · ${cs.length} ticket${cs.length > 1 ? "s" : ""}`, `${pids.length}个产品 · 门票${cs.length}张`))]],
+      pay: allC ? [tourL("환불", "Refunded", "已退款"), refund] : refund ? [tourL("실 결제금액", "Net paid", "实付金额"), gross - refund] : [tourL("합계", "Total", "合计"), gross] };
+  }
+  const o = loadTourOrdersF().find((x) => x.id === it.id) || {}; const c = tourOrderCtxF(o);
+  const s = TOUR_ST_MY[o.status] || TOUR_ST_MY.CONFIRMED; const m = tourMoneyF(o);
+  const cat = c.p && loadTourCatsF().find((x) => x.id === c.p.category_id); const t = c.op ? tourTimesF(c.op) : {};
+  const out = o.status === "CANCELLED" || o.status === "TRANSFERRED";
+  return { ...it, st: [s[3] === "cx" ? "off" : s[3], tl3(s)], small: cat ? tourTx(cat, "name") : "", name: it.title, line: c.op ? `<span class="mb-opt"><i>${escapeHtml(it.letter)}</i>${escapeHtml(it.sub)}</span>` : "",
+    meta: [["fillgray_calendar", `<b>${escapeHtml(mbDateF(o.date, true))}</b>${t.start ? ` · ${escapeHtml(t.start)}~` : ""}`], ["fillgray_pin", escapeHtml(it.pickLabel || "-")], ["fillgray_users", escapeHtml(it.qtyLabel || "-")]],
+    pay: out ? [tourL("환불", "Refunded", "已退款"), m.refund] : m.refund ? [tourL("실 결제금액", "Net paid", "实付金额"), m.gross - m.refund] : [tourL("합계", "Total", "合计"), m.gross], dday: checkinDdayLabel(o.date, P) };
+}
+function mbCardHtml(it, tab) {
+  const cx = tab === "cancelled"; // 취소 탭만 회색 — 지난 탭은 예정 탭과 같은 색 (PO 12-03)
+  let [cls, lab] = it.st; if (cx && cls === "ok") cls = "off";
+  const no = it.kind === "ticket" ? tourL("주문번호", "Order no.", "订单号") : tourL("예약번호", "Booking no.", "预订号");
+  return `<a class="mb-bkc${cx ? " mb-off" : ""}" href="#/mypage/${it.kind}/${encodeURIComponent(it.id)}">
+    <div class="mb-bkc-h"><div class="mb-l">${mbTy(it.kind, it.pkg)}${mbSt(cls, lab)}</div><div class="mb-ids2"><span class="mb-no">${escapeHtml(no)} ${escapeHtml(it.id)}</span><span class="mb-no">${escapeHtml(tourL("예약일", "Booked", "预订于"))} ${escapeHtml(mbDtF(it.created))}</span></div></div>
+    <div class="mb-bkc-b"><div class="mb-ph">${it.img ? `<img src="${escapeHtml(it.img)}" alt="" loading="lazy">` : ""}${tab === "current" && it.dday ? `<span class="mb-dday">${escapeHtml(it.dday)}</span>` : ""}</div>
+      <div class="mb-nm">${it.small ? `<small>${escapeHtml(it.small)}</small>` : ""}<b>${escapeHtml(it.name)}</b>${it.line || ""}</div>
+      <ul class="mb-meta">${it.meta.map(([ic, h]) => `<li>${MB_FI(ic)}<span>${h}</span></li>`).join("")}</ul></div></a>`;
+}
+
 function renderMyPage(app, parts) {
-  const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   if (!requireLogin("#/mypage")) return;
   window.scrollTo(0, 0);
   if (parts[1] === "profile") { renderMyProfile(app); return; }
@@ -4507,58 +4631,19 @@ function renderMyPage(app, parts) {
   if (f.domain !== "all") items = items.filter((it) => it.kind === f.domain);
   const counts = { current: 0, past: 0, cancelled: 0 };
   items.forEach((it) => { counts[it.tab]++; });
-  const tabItems = items.filter((it) => it.tab === f.tab);
-
-  const domBtn = (v, label) => `<button type="button" class="my-dom ${f.domain === v ? "on" : ""}" data-dom="${v}">${label}</button>`;
-  const tabBtn = (v, label) => `<button type="button" class="my-tab ${f.tab === v ? "on" : ""}" data-tab="${v}">${label} (${counts[v]})</button>`;
-  const badge = (it) => {
-    if (it.kind === "tour") { const s = TOUR_ST_MY[it.status] || TOUR_ST_MY.CONFIRMED; return `<span class="my-badge ${s[3]}">${escapeHtml(tl3(s))}</span>`; }
-    if (it.kind === "acc") {
-      if (it.status === "CANCELLED") return `<span class="my-badge cx">${L("취소완료", "Cancelled")}</span>`;
-      if (it.status === "PENDING") return `<span class="my-badge wait">${L("대기", "Pending")}</span>`;
-      return `<span class="my-badge ok">${L("확정", "Confirmed")}</span>`;
-    }
-    if (it.status === "취소완료") return `<span class="my-badge cx">${L("취소완료", "Cancelled")}</span>`;
-    if (it.status === "부분취소") return `<span class="my-badge part">${L("부분취소", "Partly cancelled")}</span>`;
-    return `<span class="my-badge ok">${L("결제완료", "Paid")}</span>`;
-  };
-  const cards = tabItems.length ? tabItems.map((it) => {
-    const dday = ((it.kind === "acc" || it.kind === "tour") && f.tab === "current") ? checkinDdayLabel(it.checkin, L) : "";
-    const paxLine = it.kind === "tour" ? `🚌 ${escapeHtml(it.pickLabel || "-")}</div><div class="my-card-meta">📅 ${escapeHtml(it.dateLabel)}</div><div class="my-card-meta">👥 ${escapeHtml(it.qtyLabel || "-")}`
-      : it.kind === "acc"
-      ? `👥 ${L("성인", "Adults")} ${it.adults}${it.children ? ` · ${L("아동", "Children")} ${it.children}` : ""} · ${it.roomCount} ${L("객실", "room")}`
-      : `🎫 ${L("총", "Total")} ${it.qty}${L("매", " tickets")}`;
-    const thumb = it.img
-      ? `<div class="my-card-thumb"><img src="${escapeHtml(it.img)}" alt="" />${dday ? `<span class="my-dday">${dday}</span>` : ""}</div>`
-      : `<div class="my-card-thumb my-no-img">No Image${dday ? `<span class="my-dday">${dday}</span>` : ""}</div>`;
-    const noLabel = it.kind === "ticket" ? L("주문번호", "Order no.") : L("예약번호", "Booking no.");
-    return `
-    <a class="my-card" href="#/mypage/${it.kind}/${encodeURIComponent(it.id)}">
-      <div class="my-card-head"><span class="my-kind ${it.kind}">${it.pkg ? L("패키지", "Package") : it.kind === "acc" ? L("숙소", "Stay") : it.kind === "tour" ? L("투어", "Tour") : L("티켓", "Ticket")}</span>${it.typeBadge || ""}${badge(it)}${it.pkg ? (() => { const u = pkgUseStateF(it.id, L); return `<span class="my-badge pkg-use-${u.key}">${escapeHtml(u.label)}</span>`; })() : ""}<span class="my-card-more">${L("상세", "Details")} ›</span></div>
-      <div class="my-card-order">${noLabel} <b>${escapeHtml(it.id)}</b> · ${escapeHtml(fmtDateTime(it.created))}</div>
-      <div class="my-card-body">
-        ${thumb}
-        <div class="my-card-info">
-          <div class="my-card-title">${escapeHtml(it.title)}</div>
-          ${it.sub ? `<div class="my-card-sub${it.kind === "tour" ? " tr-optname" : ""}">${it.letter ? `<b class="tr-pc-l">${escapeHtml(it.letter)}</b> ` : ""}${escapeHtml(it.sub)}</div>` : ""}
-          <div class="my-card-meta">${paxLine}</div>
-          ${it.kind === "acc" ? `<div class="my-card-meta">📅 ${escapeHtml(it.dateLabel)}</div>` : ""}
-          ${it.pkg ? `<div class="my-card-meta">🎫 ${L("티켓", "Tickets")} ${it.pkgQty}${L("장", "")}</div>` : ""}
-        </div>
-      </div>
-    </a>`;
-  }).join("") : `<div class="my-empty">${L("해당 내역이 없습니다.", "No bookings here.")}</div>`;
-
-  app.innerHTML = `<div class="my-wrap">
-    <h2 class="my-title">${L("나의 예약", "My Bookings")}</h2>
-    <div class="my-doms">${domBtn("all", L("전체", "All"))}${domBtn("acc", L("숙소", "Stays"))}${domBtn("ticket", L("티켓", "Tickets"))}${domBtn("tour", L("투어", "Tours"))}</div>
-    <div class="my-tabs">${tabBtn("current", L("예정", "Upcoming"))}${tabBtn("past", L("지난", "Past"))}${tabBtn("cancelled", L("취소", "Cancelled"))}</div>
-    <div class="my-list">${cards}</div>
-  </div>`;
-
-  app.querySelectorAll(".my-dom").forEach((b) => b.addEventListener("click", () => { uiState.myFilter.domain = b.getAttribute("data-dom"); render(); }));
-  app.querySelectorAll(".my-tab").forEach((b) => b.addEventListener("click", () => { uiState.myFilter.tab = b.getAttribute("data-tab"); render(); }));
+  const tabItems = items.filter((it) => it.tab === f.tab).map(mbItemF);
+  const tabs = [["current", tourL("예정", "Upcoming", "即将出行")], ["past", tourL("지난", "Past", "已完成")], ["cancelled", tourL("취소", "Cancelled", "已取消")]];
+  const doms = [["all", tourL("전체", "All", "全部")], ["acc", tourL("숙소", "Stays", "住宿")], ["ticket", tourL("티켓", "Tickets", "门票")], ["tour", tourL("투어", "Tours", "行程")]];
+  const emptyT = { current: tourL("예정된 예약이 없습니다", "No upcoming bookings", "暂无即将出行的预订"), past: tourL("지난 예약이 없습니다", "No past bookings", "暂无已完成的预订"), cancelled: tourL("취소된 예약이 없습니다", "No cancelled bookings", "暂无已取消的预订") }[f.tab];
+  app.innerHTML = `<div class="mbx st-w"><div class="mb-head"><span class="mb-ovl">${tourL("마이페이지", "My page", "我的")}</span><h1>${tourL("나의 예약", "My bookings", "我的预订")}</h1></div></div>
+    <nav class="mb-tabs" aria-label="Booking status"><div class="st-w mb-tabs-in">${tabs.map(([k, l]) => `<button type="button" class="mb-tab" data-tab="${k}" aria-current="${f.tab === k}">${escapeHtml(l)}<span class="mb-cnt">${counts[k]}</span></button>`).join("")}</div></nav>
+    <div class="mbx st-w mb-list"><div class="mb-chips" role="group" aria-label="Products">${doms.map(([k, l]) => `<button type="button" class="mb-chip" data-dom="${k}" aria-pressed="${f.domain === k}">${escapeHtml(l)}</button>`).join("")}</div>
+      <div class="mb-cards">${tabItems.length ? tabItems.map((it) => mbCardHtml(it, f.tab)).join("")
+        : `<div class="mb-empty">${MB_FI("fillgray_ticket")}<b>${escapeHtml(emptyT)}</b><p>${tourL("다른 탭이나 상품을 골라 보세요.", "Try another tab or product filter.", "请尝试其他标签或产品筛选。")}</p>${f.tab === "current" ? `<a class="mb-btn" href="#/">${tourL("숙소 찾기", "Find stays", "查找住宿")}</a>` : ""}</div>`}</div></div>`;
+  app.querySelectorAll("[data-dom]").forEach((b) => b.addEventListener("click", () => { uiState.myFilter.domain = b.dataset.dom; render(); }));
+  app.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { uiState.myFilter.tab = b.dataset.tab; render(); }));
 }
+
 
 /** 고객센터 안내 블록 (숙소·티켓 상세 공용) */
 function supportBlockHtml(L) {
@@ -4607,92 +4692,70 @@ function renderMyAccDetail(app, code) {
   const canCancel = !cancelled && todayKstYmd() < r.checkin && !pkgUsed; // 체크인 당일 00:00부터 고객 취소 불가(관리자 취소는 가능) — PO 11-26 · 사업부-정책서 8절
   const refund = computeAccRefund(r);
   const g = r.guest || {};
-  const statusBadge = cancelled ? `<span class="my-badge cx">${L("취소완료", "Cancelled")}</span>`
-    : (r.status === "PENDING" ? `<span class="my-badge wait">${L("예약 대기", "Pending")}</span>` : `<span class="my-badge ok">${L("예약 확정", "Confirmed")}</span>`);
+  const past = !cancelled && r.checkout < todayKstYmd();
+  const pol = accCancelPolicyDetail(r, L); const fr = pol.free;
+  const lastFree = fr ? (() => { const fb = addCalendarDaysYmd(r.checkin, -Math.max(0, parseInt(r.cancel_free_days_before, 10) || 0)); return fb ? addCalendarDaysYmd(fb, -1) : ""; })() : "";
+  const freeTx = fr ? tourL(`${mbDateF(lastFree)} 23:59까지 무료 취소(전액 환불)`, `Free cancellation until ${mbDateF(lastFree)}, 23:59 (KST)`, `${mbDateF(lastFree)} 23:59前可免费取消（全额退款）`) : tourL("환불 불가 요금 — 취소해도 환불되지 않습니다.", "Non-refundable rate — no refund if you cancel.", "不可退款价格，取消后不予退款。");
   const img = accResvImage(r);
   const dday = (!cancelled && r.checkout >= todayKstYmd()) ? checkinDdayLabel(r.checkin, L) : "";
-  const pol = accCancelPolicyDetail(r, L);
-  const metaLine = `${L("예약번호", "Booking no.")} <strong>${escapeHtml(r.code)}</strong>`
-    + ` &nbsp;|&nbsp; ${L("예약일", "Booked")} ${escapeHtml(fmtDateTime(r.created_at))}`
-    + (cancelled ? ` &nbsp;|&nbsp; ${L("취소일", "Cancelled")} ${escapeHtml(fmtDateTime(r.cancelled_at))}` : "");
-  app.innerHTML = `<div class="my-wrap my-detail">
-    <a class="my-back" href="#/mypage">← ${L("목록으로", "Back to list")}</a>
-    <div class="my-det-head"><h2>${escapeHtml(r.place_name || "")}</h2>${statusBadge}</div>
-    <div class="my-det-meta">${metaLine}</div>
-    ${cancelled ? `<div class="my-cancelled-box">${L("취소완료", "Cancelled")} · ${L("환불액", "Refund")} <strong>${formatWon(r.refund_amount || 0)}</strong></div>` : ""}
-    <div class="my-det-card">
-      ${img ? `<div class="my-det-thumb"><img src="${escapeHtml(img)}" alt="" />${dday ? `<span class="my-dday">${dday}</span>` : ""}</div>` : `<div class="my-det-thumb my-no-img">No Image${dday ? `<span class="my-dday">${dday}</span>` : ""}</div>`}
-      <div class="my-det-sum">
-        <div class="my-det-room">${escapeHtml(r.room_name || "")} · ${escapeHtml(r.product_name || "")}</div>
-        <div class="my-det-line">📅 ${escapeHtml(r.checkin)} → ${escapeHtml(r.checkout)} (${r.nights}${L("박", "N")})</div>
-        <div class="my-det-line">👥 ${escapeHtml(paxSummary(r.pax, L))}</div>
-        <div class="my-det-line">💳 <strong>${formatWon(r.amount_sell)}</strong>${isPkg ? ` <span style="font-size:12px;color:#888">(${L("객실", "Room")} ${formatWon(r.pkg_room_sell)} + ${L("티켓", "Tickets")} ${formatWon(r.pkg_ticket_sell)})</span>` : ""}</div>
-      </div>
-    </div>
-    ${isPkg ? (() => {
-      const u = pkgUseStateF(r.code, L);
-      const stTx = { SOLD: L("미사용", "Unused"), USED: L("사용", "Used"), CANCELLED: L("취소", "Cancelled") };
-      const by = { SOLD: [], USED: [], CANCELLED: [] };
-      pkgCps.forEach((c) => (by[c.status] || (by[c.status] = [])).push(c));
-      let tab = uiState.myPkgTab; if (!["SOLD", "USED", "CANCELLED"].includes(tab)) tab = "SOLD";
-      const list = by[tab] || [];
-      const pOrder = [], byP = new Map();
-      list.forEach((c) => { if (!byP.has(c.product_id)) { byP.set(c.product_id, []); pOrder.push(c.product_id); } byP.get(c.product_id).push(c); });
-      const groups = !list.length ? `<div class="my-empty">${L("해당 상태의 쿠폰이 없습니다.", "No coupons in this status.")}</div>` : pOrder.map((pid) => {
-        const cs = byP.get(pid);
-        return `<div class="my-cp-group"><div class="my-cp-gname">${escapeHtml(cs[0].product_name || "")} <span class="my-cp-cnt">${cs.length} ${L("매", cs.length > 1 ? "tickets" : "ticket")}</span></div>${cs.map((c) => `<div class="tkd-cp"><div class="tkd-cp-info">
-            <div class="tkd-cp-nm">${escapeHtml(c.coupon_name || ticketLevelLabel(c.level, c.level_name, L))}</div>
-            <div class="tkd-cp-sub"><span class="tkd-cp-no">${escapeHtml(c.coupon_no)}</span> · <span class="tkd-cp-vl">🗓 ${escapeHtml(c.use_start_date || "")} ~ ${escapeHtml(c.use_end_date || "")}</span>${c.status === "USED" && c.used_at ? ` · ${L("사용", "Used")} ${escapeHtml(fmtDateTime(c.used_at))}` : ""}</div></div>
-            ${tab === "SOLD" ? `<button type="button" class="tkd-bc-btn my-pkg-bc" data-bc="${escapeHtml(c.coupon_no)}" data-pid="${escapeHtml(c.product_id)}">${L("바코드", "Barcode")}</button>` : `<span class="tkd-cp-stlabel st-${c.status}">${escapeHtml(stTx[c.status] || c.status)}</span>`}</div>`).join("")}</div>`;
-      }).join("");
-      return `<section class="tk-sec my-pkg-cps">
-        <h3 class="tk-sec-h">${L("발급 쿠폰", "Issued coupons")} <span class="my-badge pkg-use-${u.key}">${escapeHtml(u.label)}</span></h3>
-        <div class="tkd-tabs">${[["SOLD", L("미사용", "Unused")], ["USED", L("사용", "Used")], ["CANCELLED", L("취소", "Cancelled")]].map(([k, lb]) => `<button type="button" class="tkd-tab ${tab === k ? "on" : ""}" data-pkgt="${k}">${lb} <span class="tkd-tab-n">${by[k].length}</span></button>`).join("")}</div>
-        <div class="my-cp-groups">${groups}</div>
-        ${tab === "SOLD" && list.length ? `<p class="my-cp-guide">${L("‘바코드’를 눌러 현장 POS/KIOSK에서 스캔하세요. 쿠폰 1장 = 1인 1영업장.", "Tap Barcode to scan at the on-site POS/KIOSK. One coupon = one person, one venue.")}</p>` : ""}
-      </section>
-      <div class="tr-hint" style="margin:6px 0 14px">${cancelled
-        ? L("패키지를 취소해 티켓도 함께 취소되었습니다.", "The package was cancelled, so the tickets were cancelled too.")
-        : L("티켓은 사용기간 안에서 쓸 수 있습니다. 체크아웃 후에도 사용기간 안이면 쓸 수 있습니다. 패키지를 취소하면 티켓도 함께 취소됩니다.", "Tickets can be used within their valid period, even after check-out. Cancelling the package cancels the tickets too.")}</div>`;
-    })() : ""}
-    <div class="my-sec-head"><h3 class="my-sec-title">${L("투숙자 정보", "Guest info")}</h3>${accCanEditF(r) ? `<button type="button" class="btn-outline my-edit-btn" id="my_guest_edit">${L("수정", "Edit")}</button>` : ""}</div>
-    ${!accCanEditF(r) && r.status !== "CANCELLED" ? `<div class="tr-hint" style="margin:-4px 0 8px">${L("수정 가능 기간(체크인 전날까지)이 지났습니다. 변경이 필요하면 고객센터로 문의해 주세요.", "The edit period (until the day before check-in) has ended. Please contact customer support.")}</div>` : ""}
-    <table class="bk-sum-tbl bk-done-tbl">
-      <tr><th>${L("성명", "Name")}</th><td>${escapeHtml(guestFullName(g))}</td></tr>
-      <tr><th>${L("이메일", "E-mail")}</th><td>${escapeHtml(g.email || "")}</td></tr>
-      <tr><th>${L("휴대폰", "Mobile")}</th><td>${escapeHtml(g.phone ? ((g.phoneCc ? g.phoneCc + " " : "") + g.phone) : "-")}</td></tr>
-      <tr><th>${L("국적", "Nationality")}</th><td>${escapeHtml(g.nationality || "-")}</td></tr>
-    </table>
-    ${supportBlockHtml(L)}
-    <h3 class="my-sec-title">${L("취소 규정", "Cancellation policy")}</h3>
-    <div class="my-cancel-policy ${pol.free ? "free" : "no"}">${escapeHtml(pol.text)}</div>
-    ${canCancel ? `<button id="my_cancel" class="btn-outline my-cancel-btn">${isPkg ? L("패키지 취소", "Cancel package") : L("예약 취소", "Cancel reservation")}</button>` : ""}
-    ${isPkg && pkgUsed && !cancelled ? `<div class="my-cancel-policy no">${L("사용한 티켓이 있어 패키지를 취소할 수 없습니다.", "This package cannot be cancelled because a ticket has been used.")}</div>` : ""}
-  </div>`;
+  const n = r.nights || daysBetweenYmd(r.checkin, r.checkout) || 0; const rooms = ((r.pax && r.pax.rooms) || []).length || 1;
+  const st = cancelled ? mbSt("off", tourL("취소완료", "Cancelled", "已取消")) : r.status === "PENDING" ? mbSt("wait", tourL("예약 대기", "Pending", "待确认")) : mbSt("ok", tourL("확정", "Confirmed", "已确认"));
+  const sum = mbSumHtml("acc", isPkg, st, [[tourL("예약번호", "Booking no.", "预订号"), r.code], [tourL("예약일", "Booked on", "预订时间"), mbDtF(r.created_at)], cancelled && [tourL("취소일", "Cancelled on", "取消时间"), mbDtF(r.cancelled_at)]]);
+  const prod = `<section class="mb-box mb-prod"><div class="mb-ph">${img ? `<img src="${escapeHtml(img)}" alt="">` : ""}${dday ? `<span class="mb-dday">${escapeHtml(dday)}</span>` : ""}</div>
+    <div class="mb-pb"><div class="mb-tx"><div class="mb-nm"><small>${escapeHtml(r.place_name || "")}</small><b>${escapeHtml(r.room_name || "")}</b>${r.product_name ? `<span class="mb-plan">${escapeHtml(r.product_name)}</span>` : ""}</div>
+      <div class="mb-specs"><span class="mb-spec">${MB_FI("fillgray_users")}${escapeHtml(paxSummary(r.pax, L))}</span><span class="mb-spec">${MB_FI("fillgray_calendar")}${escapeHtml(tourL(`${n}박`, `${n} night${n > 1 ? "s" : ""}`, `${n}晚`))}</span>${isPkg ? `<span class="mb-spec">${MB_FI("fillgray_ticket")}${escapeHtml(tourL(`티켓 ${pkgCps.length}장`, `${pkgCps.length} ticket${pkgCps.length > 1 ? "s" : ""}`, `门票${pkgCps.length}张`))}</span>` : ""}</div></div></div></section>`;
+  const cxRow = canCancel ? `<div class="mb-cxl-row"><span${fr ? ' class="mb-okt"' : ""}>${escapeHtml(freeTx)}</span><button type="button" class="mb-btn" id="my_cancel">${isPkg ? tourL("패키지 취소", "Cancel package", "取消套餐") : tourL("예약 취소", "Cancel booking", "取消预订")}</button></div>`
+    : (isPkg && pkgUsed && !cancelled) ? `<div class="mb-cxl-row"><span>${escapeHtml(L("사용한 티켓이 있어 패키지를 취소할 수 없습니다.", "This package cannot be cancelled because a ticket has been used."))}</span></div>` : "";
+  const stay = `<section class="mb-box"><h2>${tourL("숙박 정보", "Stay details", "住宿信息")}</h2><div class="mb-when"><div class="mb-d"><span>${tourL("체크인", "Check-in", "入住")}</span><b>${escapeHtml(mbDateF(r.checkin, true))}</b></div><div class="mb-d"><span>${tourL("체크아웃", "Check-out", "退房")}</span><b>${escapeHtml(mbDateF(r.checkout, true))}</b></div></div>${cxRow}</section>`;
+  let pkgBox = "";
+  if (isPkg) {
+    let tab = uiState.myPkgTab; if (!["SOLD", "USED", "CANCELLED"].includes(tab)) tab = "SOLD";
+    pkgBox = `<section class="mb-box"><h2>${tourL("패키지 티켓", "Your tickets", "套餐门票")}</h2>${mbCouponsHtml(pkgCps, tab, "data-pkgt")}
+      ${mbNote(cancelled ? L("패키지를 취소해 티켓도 함께 취소되었습니다.", "The package was cancelled, so the tickets were cancelled too.") : L("티켓은 사용기간 안에서 쓸 수 있습니다. 체크아웃 후에도 사용기간 안이면 쓸 수 있습니다. 패키지를 취소하면 티켓도 함께 취소됩니다.", "Tickets can be used within their valid period, even after check-out. Cancelling the package cancels the tickets too."))}</section>`;
+  }
+  const canEdit = accCanEditF(r);
+  const editUntil = addCalendarDaysYmd(r.checkin, -1);
+  const guest = `<section class="mb-box"><div class="mb-h2r"><h2>${tourL("투숙자 정보", "Guest information", "入住人信息")}</h2>${canEdit ? `<button type="button" class="mb-btn" id="my_guest_edit">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
+    ${mbKv([[tourL("성명", "Name", "姓名"), escapeHtml(guestFullName(g) || "-")], [tourL("이메일", "Email", "邮箱"), escapeHtml(g.email || r.member_email || "-")], [tourL("휴대폰", "Phone", "电话"), escapeHtml(g.phone ? ((g.phoneCc ? g.phoneCc + " " : "") + g.phone) : "-")], [tourL("국적", "Nationality", "国籍"), escapeHtml(g.nationality || "-")]])}
+    ${cancelled ? "" : mbNote(canEdit ? tourL(`${mbDateF(editUntil)}(체크인 전날)까지 투숙자 정보를 수정할 수 있습니다.`, `You can edit guest details until ${mbDateF(editUntil)} (the day before check-in).`, `入住前一天（${mbDateF(editUntil)}）前可修改入住人信息。`) : L("수정 가능 기간(체크인 전날까지)이 지났습니다. 변경이 필요하면 고객센터로 문의해 주세요.", "The edit period (until the day before check-in) has ended. To change guest details, contact High1 CS."))}</section>`;
+  const msg = cancelled ? [tourL("예약이 취소되었습니다", "This booking was cancelled", "预订已取消"), tourL("환불은 결제한 수단으로 처리됩니다.", "The refund has been processed to your original payment method.", "退款将退回原付款方式。")]
+    : r.status === "PENDING" ? [tourL("예약 확정을 기다리고 있습니다", "Your booking is pending", "预订待确认"), tourL("숙소에서 확정하면 이메일로 알려 드립니다.", "We will email you once the booking is confirmed.", "确认后我们会通过邮件通知您。")]
+    : past ? [tourL("이용해 주셔서 감사합니다", "Thank you for staying with us", "感谢您的入住"), tourL("이용이 끝난 예약입니다.", "This stay has been completed.", "此住宿已完成。")]
+    : [tourL("예약이 확정되었습니다", "Your stay is confirmed", "预订已确认"), tourL("하이원에서 뵙기를 기다리겠습니다.", "We look forward to welcoming you to High1.", "期待您光临High1。")];
+  const notice = mbNoticeHtml(tourL("예약 안내", "Booking notice", "预订须知"), msg[0], msg[1]);
+  const polBox = mbPolHtml(fr ? [[cancelled || past ? "off" : "ok", freeTx], ["info", tourL("이후 환불 불가", "After that: non-refundable", "之后不可退款")]]
+    : [["non", tourL("환불 불가", "Non-refundable", "不可退款")], ["info", tourL("취소해도 환불되지 않습니다.", "No refund if you cancel this booking.", "取消后不予退款。")]]);
+  const rows = isPkg ? mbLn(tourL(`객실 ${rooms}개 × ${n}박`, `${rooms} room × ${n} night${n > 1 ? "s" : ""}`, `${rooms}间 × ${n}晚`), formatWon(r.pkg_room_sell || 0)) + mbLn(tourL("티켓", "Tickets", "门票") + ` × ${pkgCps.length}`, formatWon(r.pkg_ticket_sell || 0))
+    : mbLn(tourL(`객실 ${rooms}개 × ${n}박`, `${rooms} room × ${n} night${n > 1 ? "s" : ""}`, `${rooms}间 × ${n}晚`), formatWon(r.amount_sell || 0));
+  const pay = mbPayHtml(rows + mbLn("VAT", tourL("포함", "Included", "已含")), r.amount_sell || 0, cancelled ? (r.refund_amount || 0) : 0, tourL("전체", "full", "全额"));
+  app.innerHTML = mbPageHtml(tourL("예약 상세", "Booking details", "预订详情"), sum + prod + mbPolM(polBox) + stay + pkgBox + guest + notice + mbSupportHtml(), mbPolS(polBox) + pay);
   document.getElementById("my_guest_edit")?.addEventListener("click", () => openAccGuestEditF(r.code));
   app.querySelectorAll("[data-pkgt]").forEach((b) => b.addEventListener("click", () => { uiState.myPkgTab = b.dataset.pkgt; render(); }));
-  app.querySelectorAll(".my-pkg-bc").forEach((b) => b.addEventListener("click", () => openTicketBarcodePopup(r.code, b.dataset.bc, L, b.dataset.pid)));
+  app.querySelectorAll(".js-mb-bc").forEach((b) => b.addEventListener("click", () => openTicketBarcodePopup(r.code, b.dataset.bc, L, b.dataset.pid)));
   if (canCancel) {
     document.getElementById("my_cancel").addEventListener("click", () => {
       const pkgNote = isPkg ? " " + L("티켓도 모두 함께 취소되어 쓸 수 없게 됩니다.", "All tickets will be cancelled too and can no longer be used.") : "";
       showCancelModal({
         title: isPkg ? L("패키지를 취소하시겠습니까?", "Cancel this package?") : L("예약을 취소하시겠습니까?", "Cancel this reservation?"),
         refund,
-        note: (refund > 0 ? L("무료취소 기한 이내 — 전액 환불됩니다.", "Within free-cancel period — full refund.")
+        prod: { img, small: r.place_name || "", name: r.room_name || r.product_name || "", sub: `${mbDateF(r.checkin)} – ${mbDateF(r.checkout)}` },
+        lines: [[L("결제액", "Amount paid"), formatWon(r.amount_sell || 0)], [L("취소 수수료", "Cancellation fee"), formatWon(Math.max(0, (r.amount_sell || 0) - refund))]],
+        ok: isPkg ? L("패키지 취소", "Cancel package") : L("예약 취소", "Cancel booking"), keep: L("취소 안 함", "Keep booking"),
+        note: (refund > 0 ? L("무료취소 기한 이내 — 결제한 수단으로 전액 환불됩니다.", "Within the free-cancellation period — full refund to your original payment method.")
                           : L("환불 불가 대상 — 환불액은 0원입니다.", "Non-refundable — no refund.")) + pkgNote,
       }, L, () => {
         const now = new Date().toISOString();
         r.status = "CANCELLED"; r.refund_amount = refund; r.cancelled_at = now;
         if (isPkg) {
           // 패키지 취소 = 객실 취소 + 미사용 쿠폰 전부 취소 (환불불가 기간도 동일 — PO 11-25)
-          const all = loadTicketCoupons(); let n = 0;
-          all.forEach((c) => { if (c.pkg_resv_code === r.code && c.status === "SOLD") { c.status = "CANCELLED"; c.cancelled_at = now; n++; } });
+          const all = loadTicketCoupons(); let n2 = 0;
+          all.forEach((c) => { if (c.pkg_resv_code === r.code && c.status === "SOLD") { c.status = "CANCELLED"; c.cancelled_at = now; n2++; } });
           saveTicketCoupons(all);
           r.pkg_api_log = Array.isArray(r.pkg_api_log) ? r.pkg_api_log : [];
           r.pkg_api_log.push({ dt: now, api: "API 7 객실 취소", detail: "고객 취소", ok: true });
           r.pkg_api_log.push(refund > 0
-            ? { dt: now, api: "API 14 쿠폰 삭제(D)", detail: `미사용 쿠폰 ${n}장 삭제 요청`, ok: true }
-            : { dt: now, api: "(API 14 보내지 않음)", detail: `위약 기간 — 쿠폰 삭제 불가. 하이원이 객실 취소 시 미사용 쿠폰 ${n}장 함께 취소 (업무흐름도 기준 · 하이원 확인 필요)`, ok: true });
+            ? { dt: now, api: "API 14 쿠폰 삭제(D)", detail: `미사용 쿠폰 ${n2}장 삭제 요청`, ok: true }
+            : { dt: now, api: "(API 14 보내지 않음)", detail: `위약 기간 — 쿠폰 삭제 불가. 하이원이 객실 취소 시 미사용 쿠폰 ${n2}장 함께 취소 (업무흐름도 기준 · 하이원 확인 필요)`, ok: true });
         }
         localStorage.setItem(STORAGE_RESV, JSON.stringify(list));
         render();
@@ -4700,6 +4763,7 @@ function renderMyAccDetail(app, code) {
     });
   }
 }
+
 
 /** 티켓 환불액 = 사용기간 종료 전 미사용(SOLD) 쿠폰 판매가 합 */
 function computeTicketRefund(order, coupons) {
@@ -4733,16 +4797,20 @@ function natInfo(v) {
 function openInfoEditModalF(opt) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   const v = { ...opt.values }; let err = "";
-  const wrap = document.createElement("div"); wrap.className = "my-modal-back";
+  const wrap = document.createElement("div"); wrap.className = "my-modal-back mbm-back";
   const close = () => wrap.remove();
   const field = (f) => {
+    const lab = `<span class="bk-label">${escapeHtml(f.label)}${f.req ? REQ : ""}</span>`;
+    const help = f.help ? `<p class="bk-help">${escapeHtml(f.help)}</p>` : "";
+    if (f.type === "phone") // 예약·구매 화면과 같은 휴대폰 칸 — 국가번호 고르기 + 번호 (PO 12-03)
+      return `<div class="ie-f">${lab}<div class="bk-phone"><select class="bk-input bk-select bk-cc js-ie" data-k="phoneCc" aria-label="Country code">${PHONE_CCS.map((o) => `<option value="${escapeHtml(o)}" ${v.phoneCc === o ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select><input class="bk-input js-ie" data-k="${f.k}" inputmode="tel" value="${escapeHtml(v[f.k] || "")}" placeholder="10-0000-0000"></div>${help}</div>`;
     const inp = f.type === "select"
-      ? `<select class="bk-input js-ie" data-k="${f.k}">${f.opts.map((o) => `<option value="${escapeHtml(o)}" ${v[f.k] === o ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select>`
-      : `<input class="bk-input js-ie" data-k="${f.k}" value="${escapeHtml(v[f.k] || "")}" ${f.ph ? `placeholder="${escapeHtml(f.ph)}"` : ""}>`;
-    return `<label style="display:block;${f.half ? "" : "grid-column:1/-1"}"><span class="bk-label">${escapeHtml(f.label)}${f.req ? " *" : ""}</span>${inp}</label>`;
+      ? `<select class="bk-input bk-select js-ie" data-k="${f.k}">${f.opts.map((o) => `<option value="${escapeHtml(o)}" ${v[f.k] === o ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select>`
+      : `<input class="bk-input js-ie" data-k="${f.k}" value="${escapeHtml(v[f.k] || "")}" ${f.ph ? `placeholder="${escapeHtml(f.ph)}"` : ""}${f.k === "email" ? ' type="email"' : ""}>`;
+    return `<label class="ie-f" style="display:block">${lab}${inp}${help}</label>`;
   };
   const draw = () => {
-    wrap.innerHTML = `<div class="my-modal trm-modal trm-edit">
+    wrap.innerHTML = `<div class="my-modal trm-modal trm-edit mbm">
       <div class="trm-head"><div><h3 style="margin:0">${escapeHtml(opt.title)}</h3><div class="tr-hint">${escapeHtml(opt.hint || "")}</div></div><button type="button" class="tr-lb-x js-ie-x" style="position:static;color:#333">✕</button></div>
       <div class="trm-body"><div class="ie-grid">${opt.fields.map(field).join("")}</div>${err ? `<p class="bk-err">${escapeHtml(err)}</p>` : ""}</div>
       <div class="my-modal-actions"><button type="button" class="btn-outline js-ie-x">${L("닫기", "Close")}</button><button type="button" class="btn-cta js-ie-save">${L("저장", "Save")}</button></div></div>`;
@@ -4751,15 +4819,47 @@ function openInfoEditModalF(opt) {
     wrap.querySelector(".js-ie-save").addEventListener("click", () => {
       Object.keys(v).forEach((k) => { if (typeof v[k] === "string") v[k] = v[k].trim(); });
       err = opt.validate(v); if (err) { draw(); return; }
-      const ch = opt.fields.filter((f) => (opt.values[f.k] || "") !== (v[f.k] || "")).map((f) => `${f.label} ${opt.values[f.k] || "-"} → ${v[f.k] || "-"}`);
+      const fv = (o, f) => f.type === "phone" ? `${o.phoneCc || ""} ${o[f.k] || ""}`.trim() : (o[f.k] || "");
+      const ch = opt.fields.filter((f) => fv(opt.values, f) !== fv(v, f)).map((f) => `${f.label} ${fv(opt.values, f) || "-"} → ${fv(v, f) || "-"}`);
       if (!ch.length) { uiAlert(L("변경된 내용이 없습니다.", "Nothing changed.")); return; }
       opt.onSave(v, ch); close();
     });
   };
   wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
-  document.body.appendChild(wrap); draw();
+  document.body.appendChild(wrap); draw(); requestAnimationFrame(() => wrap.classList.add("open"));
 }
 const EDIT_EMAIL_OK = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || "");
+/** 정보 수정 칸 — 숙소 예약·티켓 구매 화면과 같은 순서 · 규칙 (PO 12-03): 국적* → 이름* · 미들네임 · 성* → 이메일*(안내) → 휴대폰*(국가번호+번호) */
+function infoEditFieldsF(L) {
+  return [
+    { k: "nationality", label: L("국적", "Nationality"), type: "select", opts: NATIONALITIES, req: true },
+    { k: "firstName", label: L("영문 이름 (First)", "First name"), req: true, ph: "GILDONG" },
+    { k: "middleName", label: L("미들네임", "Middle name") },
+    { k: "lastName", label: L("영문 성 (Last)", "Last name"), req: true, ph: "HONG" },
+    { k: "email", label: L("이메일", "Email"), req: true, ph: "you@example.com", help: L("예약 확인 메일이 이 주소로 발송됩니다.", "Booking confirmation will be sent to this email.") },
+    { k: "phone", label: L("휴대폰 번호", "Phone number"), type: "phone", req: true },
+  ];
+}
+function infoEditValidateF(v, L) {
+  if (!v.firstName) return L("영문 이름을 입력하세요.", "Enter your first name.");
+  if (!v.lastName) return L("영문 성을 입력하세요.", "Enter your last name.");
+  if (!EDIT_EMAIL_OK(v.email)) return v.email ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : L("이메일을 입력하세요.", "Enter your email.");
+  if (String(v.phone || "").replace(/\D/g, "").length < 4) return L("휴대폰 번호를 입력하세요.", "Enter your phone number.");
+  return "";
+}
+/** 국적 값(코드 KR·US 또는 이름) → 고르기 목록 이름 */
+function natNameF(x) {
+  const raw = String(x || "").trim(); if (!raw) return "";
+  if (NATIONALITIES.includes(raw)) return raw;
+  const n = natInfo(raw); const en = n && (n.en === "USA" ? "United States" : n.en);
+  return en && NATIONALITIES.includes(en) ? en : "Other";
+}
+/** 저장된 전화 「+82 10-1234」 → 국가번호 · 번호 (국가번호가 없으면 국적으로 추정) */
+function splitPhoneF(phone, nat) {
+  const t = String(phone || "").trim(); const m = t.match(/^(\+\d{1,4})\s*(.*)$/);
+  if (m && PHONE_CCS.includes(m[1])) return { cc: m[1], num: m[2] };
+  const n = natInfo(nat); return { cc: (n && PHONE_CCS.includes(n.dial)) ? n.dial : "+82", num: t.replace(/^0/, "") };
+}
 /** 숙소 투숙자 정보 수정 가능 = 취소완료 아님 + 체크인 전날까지(오늘 < 체크인일) */
 function accCanEditF(r) { return r.status !== "CANCELLED" && todayKstYmd() < r.checkin; }
 function openAccGuestEditF(code) {
@@ -4769,17 +4869,9 @@ function openAccGuestEditF(code) {
   const g = r.guest || {};
   openInfoEditModalF({
     title: L("투숙자 정보 수정", "Edit guest info"), hint: L("체크인 전날까지 수정할 수 있습니다. 여권과 같은 영문으로 입력해 주세요.", "Editable until the day before check-in. Use English as on your passport."),
-    values: { nationality: g.nationality || NATIONALITIES[0], firstName: g.firstName || "", middleName: g.middleName || "", lastName: g.lastName || "", email: g.email || r.member_email || "", phoneCc: g.phoneCc || "+82", phone: g.phone || "" },
-    fields: [
-      { k: "nationality", label: L("국적", "Nationality"), type: "select", opts: NATIONALITIES, half: true },
-      { k: "email", label: L("이메일", "Email"), req: true, half: true },
-      { k: "firstName", label: L("영문 이름 (First)", "First name"), req: true, half: true, ph: "GILDONG" },
-      { k: "lastName", label: L("영문 성 (Last)", "Last name"), req: true, half: true, ph: "HONG" },
-      { k: "middleName", label: L("미들네임 (선택)", "Middle name"), half: true },
-      { k: "phoneCc", label: L("국가번호", "Country code"), type: "select", opts: PHONE_CCS, half: true },
-      { k: "phone", label: L("휴대폰 번호 (선택)", "Mobile (optional)") },
-    ],
-    validate: (v) => (!v.firstName || !v.lastName ? L("영문 이름과 성을 입력하세요.", "Enter first and last name.") : !EDIT_EMAIL_OK(v.email) ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : ""),
+    values: { nationality: natNameF(g.nationality) || NATIONALITIES[0], firstName: g.firstName || "", middleName: g.middleName || "", lastName: g.lastName || "", email: g.email || r.member_email || "", phoneCc: g.phoneCc || "+82", phone: g.phone || "" },
+    fields: infoEditFieldsF(L), // 예약 화면(투숙자 정보)과 같은 칸 · 순서 (PO 12-03)
+    validate: (v) => infoEditValidateF(v, L),
     onSave: (v, ch) => {
       const all = loadJson(STORAGE_RESV, []); const x = all.find((y) => y.code === code); const now = new Date().toISOString();
       x.guest = { ...(x.guest || {}), ...v };
@@ -4792,27 +4884,25 @@ function openAccGuestEditF(code) {
   });
 }
 /** 티켓 구매자 정보 수정 가능 = 취소 가능한 동안(미사용 쿠폰 + 사용기간 종료 전) */
-function ticketCanEditF(orderNo) { const t = todayKstYmd(); return loadTicketCoupons().some((c) => c.order_no === orderNo && c.status === "SOLD" && c.use_end_date && t <= c.use_end_date); }
+/** 티켓 구매자 정보 수정 가능 = 쿠폰이 전부 미사용(SOLD) + 사용기간 안 — 1장이라도 사용·취소되면 수정 불가 (PO 10-23 결정 · 12-03 프로토 반영) */
+function ticketCanEditF(orderNo) { const t = todayKstYmd(); const cs = loadTicketCoupons().filter((c) => c.order_no === orderNo); return cs.length > 0 && cs.every((c) => c.status === "SOLD") && cs.some((c) => c.use_end_date && t <= c.use_end_date); }
+/** 수정할 수 없는 까닭 문구 — 사용·취소한 티켓이 있음 / 사용기간이 끝남 */
+function ticketNoEditMsgF(orderNo, L) { return loadTicketCoupons().some((c) => c.order_no === orderNo && c.status !== "SOLD") ? L("사용했거나 취소한 티켓이 있어 구매자 정보를 수정할 수 없습니다. 고객센터로 문의해 주세요.", "Buyer info can't be changed once a ticket has been used or cancelled. Please contact customer support.") : L("수정 가능 기간이 지났습니다. 고객센터로 문의해 주세요.", "The edit period has ended. Please contact customer support."); }
 function openTicketBuyerEditF(orderNo) {
   const L = (ko, en) => (uiState.lang === "en" ? en || ko : ko || en);
   const o = loadTicketOrders().find((x) => x.order_no === orderNo); if (!o) return;
-  if (!ticketCanEditF(orderNo)) { uiAlert(L("수정 가능 기간이 지났습니다(미사용 쿠폰 · 사용기간 종료 전까지). 고객센터로 문의해 주세요.", "The edit period has ended. Please contact customer support.")); return; }
+  if (!ticketCanEditF(orderNo)) { uiAlert(ticketNoEditMsgF(orderNo, L)); return; }
   const b = o.buyer || {}; const nm = String(b.name || "").trim(); const sp = nm.indexOf(" ");
+  const ph = splitPhoneF(b.phone, b.nationality);
   openInfoEditModalF({
-    title: L("구매자 정보 수정", "Edit buyer info"), hint: L("미사용 쿠폰이 있고 사용기간이 끝나기 전까지 수정할 수 있습니다. 이메일을 바꾸면 쿠폰 메일을 새 주소로 다시 보냅니다.", "Editable while unused coupons are valid. Changing the email resends your coupons to the new address."),
-    values: { first: sp > 0 ? nm.slice(0, sp) : nm, last: sp > 0 ? nm.slice(sp + 1) : "", email: b.email || "", phone: b.phone || "", nationality: b.nationality || "" },
-    fields: [
-      { k: "first", label: L("이름(First)", "First name"), req: true, half: true },
-      { k: "last", label: L("성(Last)", "Last name"), req: true, half: true },
-      { k: "email", label: L("이메일", "Email"), req: true, half: true },
-      { k: "phone", label: L("전화", "Phone"), half: true },
-      { k: "nationality", label: L("국적", "Nationality"), half: true },
-    ],
-    validate: (v) => (!v.first || !v.last ? L("이름과 성을 입력하세요.", "Enter first and last name.") : !EDIT_EMAIL_OK(v.email) ? L("올바른 이메일을 입력하세요.", "Enter a valid email.") : ""),
+    title: L("구매자 정보 수정", "Edit buyer info"), hint: L("모든 티켓이 미사용이고 사용기간 안일 때만 수정할 수 있습니다. 이메일을 바꾸면 쿠폰 메일을 새 주소로 다시 보냅니다.", "You can edit this only while all tickets are unused and valid. Changing the email resends your tickets to the new address."),
+    values: { nationality: natNameF(b.nationality) || NATIONALITIES[0], firstName: b.firstName || (sp > 0 ? nm.slice(0, sp) : nm), middleName: b.middleName || "", lastName: b.lastName || (sp > 0 ? nm.slice(sp + 1) : ""), email: b.email || "", phoneCc: ph.cc, phone: ph.num },
+    fields: infoEditFieldsF(L), // 구매 화면(구매자 정보)과 같은 칸 · 순서 (PO 12-03)
+    validate: (v) => infoEditValidateF(v, L),
     onSave: (v, ch) => {
       const all = loadTicketOrders(); const x = all.find((y) => y.order_no === orderNo); const now = new Date().toISOString();
       const emailChanged = (x.buyer && x.buyer.email) !== v.email;
-      x.buyer = { name: `${v.first} ${v.last}`, phone: v.phone, email: v.email, nationality: v.nationality };
+      x.buyer = { name: [v.firstName, v.middleName, v.lastName].filter(Boolean).join(" "), firstName: v.firstName, middleName: v.middleName, lastName: v.lastName, phone: `${v.phoneCc} ${v.phone}`, email: v.email, nationality: v.nationality };
       x.history = Array.isArray(x.history) ? x.history : [];
       x.history.push({ at: now, by: "customer", type: "EDIT_BUYER", summary: `구매자 정보 변경 — ${ch.join(" · ")}` });
       x.mails = x.mails || []; x.mails.push({ type: "INFO_CHANGED", to: [v.email], at: now });
@@ -4829,122 +4919,57 @@ function renderMyTicketDetail(app, orderNo) {
   const orders = loadTicketOrders();
   const o = orders.find((x) => x.order_no === orderNo && (x.demo || ((x.buyer && x.buyer.email) || "") === email));
   if (!o) { location.hash = "#/mypage"; return; }
-  const coupons = loadTicketCoupons();
-  const ocs = coupons.filter((c) => c.order_no === o.order_no);
+  const ocs = loadTicketCoupons().filter((c) => c.order_no === o.order_no);
   const today = todayKstYmd();
-  const cpLabel = (s) => ({ SOLD: L("미사용", "Unused"), USED: L("사용완료", "Used"), CANCELLED: L("취소", "Cancelled") }[s] || s);
   const allCancelled = ocs.length > 0 && ocs.every((c) => c.status === "CANCELLED");
   const anyCancelled = ocs.some((c) => c.status === "CANCELLED");
-  const statusBadge = allCancelled
-    ? `<span class="my-badge cx">${L("취소완료", "Cancelled")}</span>`
-    : (anyCancelled ? `<span class="my-badge part">${L("부분취소", "Partly cancelled")}</span>` : `<span class="my-badge ok">${L("결제완료", "Paid")}</span>`);
   // 취소 가능 = 미사용(SOLD) + 사용종료일 이전 쿠폰 존재
   const canCancel = ocs.some((c) => c.status === "SOLD" && c.use_end_date && today <= c.use_end_date);
-
-  // 상태 탭 (미사용 기본 / 사용완료 / 취소) — 항상 3탭 + 건수
-  const byStatus = { SOLD: [], USED: [], CANCELLED: [] };
-  ocs.forEach((c) => { (byStatus[c.status] || (byStatus[c.status] = [])).push(c); });
-  let tab = uiState.myTicketTab; if (!["SOLD", "USED", "CANCELLED"].includes(tab)) tab = "SOLD";
-  const TAB_DEF = [["SOLD", L("미사용", "Unused")], ["USED", L("사용완료", "Used")], ["CANCELLED", L("취소", "Cancelled")]];
-  const tabsHtml = TAB_DEF.map(([k, label]) => `<button type="button" class="tkd-tab ${tab === k ? "on" : ""}" data-tkt="${k}">${label} <span class="tkd-tab-n">${(byStatus[k] || []).length}</span></button>`).join("");
-  const isUnused = tab === "SOLD";
-  const list = byStatus[tab] || [];
-
-  // 활성 탭 쿠폰 → 상품(권종)별 그룹. 미사용=바코드보기 버튼 / 사용완료·취소=쿠폰번호만
-  let groupsHtml;
-  if (!list.length) {
-    groupsHtml = `<div class="my-empty">${L("해당 상태의 쿠폰이 없습니다.", "No coupons in this status.")}</div>`;
-  } else {
-    const pOrder = []; const byP = new Map();
-    list.forEach((c) => { if (!byP.has(c.product_id)) { byP.set(c.product_id, []); pOrder.push(c.product_id); } byP.get(c.product_id).push(c); });
-    groupsHtml = pOrder.map((pid) => {
-      const cs = byP.get(pid).slice().sort((a, b) => (a.level - b.level) || (a.coupon_no || "").localeCompare(b.coupon_no || ""));
-      const rows = cs.map((c) => {
-        const info = `<div class="tkd-cp-nm">${escapeHtml(ticketLevelLabel(c.level, c.level_name, L))} · ${escapeHtml(c.coupon_name || "")}</div>
-          <div class="tkd-cp-sub"><span class="tkd-cp-no">${escapeHtml(c.coupon_no)}</span> · <span class="tkd-cp-vl">🗓 ${escapeHtml(c.use_start_date || "")}~${escapeHtml(c.use_end_date || "")}</span>${c.status === "USED" && c.used_at ? ` · ${L("사용", "Used")} ${escapeHtml(fmtDateTime(c.used_at))}` : ""}</div>`;
-        const action = isUnused
-          ? `<button type="button" class="tkd-bc-btn" data-bc="${escapeHtml(c.coupon_no)}" data-pid="${escapeHtml(c.product_id)}">${L("바코드 보기", "Barcode")}</button>`
-          : `<span class="tkd-cp-stlabel st-${c.status}">${cpLabel(c.status)}</span>`;
-        return `<div class="tkd-cp"><div class="tkd-cp-info">${info}</div>${action}</div>`;
-      }).join("");
-      return `<div class="my-cp-group"><div class="my-cp-gname">${escapeHtml(cs[0].product_name || "")} <span class="my-cp-cnt">${cs.length}${L("매", "ea")}</span></div>${rows}</div>`;
-    }).join("");
-  }
-  // 취소 가능 = 미사용 탭 + 사용종료일 이전 미사용 쿠폰 존재
-  const canCancelNow = isUnused && list.some((c) => c.use_end_date && today <= c.use_end_date);
-
-  const img = ticketResvImage(o);
-  const first = (o.items && o.items[0]) || {};
-  const more = (o.items && o.items.length > 1) ? L(` 외 ${o.items.length - 1}종`, ` +${o.items.length - 1} more`) : "";
+  const usable = canCancel;
+  let tab = uiState.myTicketTab; if (!["SOLD", "USED", "CANCELLED"].includes(tab)) tab = ocs.some((c) => c.status === "SOLD") || !anyCancelled ? "SOLD" : "CANCELLED";
+  const st = allCancelled ? mbSt("off", tourL("취소완료", "Cancelled", "已取消")) : anyCancelled ? mbSt("part", tourL("부분취소", "Partly cancelled", "部分取消")) : mbSt("ok", tourL("결제완료", "Paid", "已付款"));
+  const sum = mbSumHtml("ticket", false, st, [[tourL("주문번호", "Order no.", "订单号"), o.order_no], [tourL("주문일", "Booked on", "下单时间"), mbDtF(o.created_at)], anyCancelled && o.cancelled_at && [tourL("최근 취소일", "Cancelled on", "取消时间"), mbDtF(o.cancelled_at)]]);
+  const msg = allCancelled ? [tourL("주문이 취소되었습니다", "This order was cancelled", "订单已取消"), tourL("환불은 결제한 수단으로 처리됩니다.", "The refund has been processed to your original payment method.", "退款将退回原付款方式。")]
+    : anyCancelled ? [tourL("일부 티켓이 취소되었습니다", "Some tickets were cancelled", "部分门票已取消"), tourL("남은 티켓은 그대로 쓸 수 있습니다. 취소한 티켓은 환불되었습니다.", "Your remaining tickets are ready to use. The refund for cancelled tickets has been processed.", "剩余门票可正常使用，已取消门票已退款。")]
+    : usable ? [tourL("티켓이 준비되었습니다", "Your tickets are ready", "门票已就绪"), tourL("방문하는 날 매표소나 입구에서 바코드를 보여 주세요.", "Show the barcode at the ticket counter or gate on the day you visit.", "请在使用当天于售票处或入口出示条码。")]
+    : [tourL("이용이 끝난 주문입니다", "This order has been completed", "订单已完成"), tourL("사용했거나 사용기간이 지난 티켓입니다.", "These tickets were used or have expired.", "门票已使用或已过期。")];
+  const notice = mbNoticeHtml(tourL("주문 안내", "Order notice", "订单须知"), msg[0], msg[1]);
+  // 이 주문의 상품 — 쿠폰을 상품별로 묶음(사진 · 사용기간 · 권종 × 수량 · [View ticket])
+  const pOrder = [], pMap = new Map();
+  ocs.forEach((c) => { if (!pMap.has(c.product_id)) { pMap.set(c.product_id, []); pOrder.push(c.product_id); } pMap.get(c.product_id).push(c); });
+  const prods = loadTicketProducts();
+  const lineName = (c) => [ticketLevelLabel(c.level, c.level_name, L), c.coupon_name].filter(Boolean).join(" · ");
+  const linesOf = (cs) => { const m = new Map(); cs.forEach((c) => { const k = c.level + "|" + (c.coupon_name || ""); if (!m.has(k)) m.set(k, { nm: lineName(c), n: 0, cx: 0, amt: 0 }); const x = m.get(k); x.n++; if (c.status === "CANCELLED") x.cx++; x.amt += (c.sell || 0); }); return [...m.values()]; };
+  const prodList = `<section class="mb-box mb-plist"><h2>${tourL("주문 상품", "Products in this order", "订单产品")} <span>${pOrder.length}</span></h2>${pOrder.map((pid) => {
+    const cs = pMap.get(pid); const p = prods.find((x) => x.id === pid); const cat = p && ticketCatByKo(p.category_1);
+    const im = p ? (ticketImg(p) || ticketCatImgFront(cat)) : "";
+    const s0 = cs.map((c) => c.use_start_date).filter(Boolean).sort()[0], e0 = cs.map((c) => c.use_end_date).filter(Boolean).sort().pop();
+    return `<div class="mb-pr-row"><div class="mb-ph">${im ? `<img src="${escapeHtml(im)}" alt="" loading="lazy">` : ""}</div><div class="mb-pb"><div class="mb-tx"><div class="mb-nm">${cat ? `<small>${escapeHtml(cat.name_en || cat.name_ko || "")}</small>` : ""}<b>${escapeHtml(cs[0].product_name || "")}</b></div>
+      <ul class="mb-meta"><li>${MB_FI("fillgray_calendar")}<span>${escapeHtml(tourL("사용기간", "Valid", "有效期"))} <b>${escapeHtml(mbDateF(s0))} – ${escapeHtml(mbDateF(e0))}</b></span></li>${linesOf(cs).map((x) => `<li>${MB_FI("fillgray_ticket")}<span>${escapeHtml(x.nm)} × ${x.n}</span></li>`).join("")}</ul></div>
+      ${p && cat ? `<a class="mb-lk js-mb-tkp" href="#/ticket/bridge/${encodeURIComponent(p.category_1)}" data-pid="${escapeHtml(p.id)}">${tourL("티켓 보기", "View ticket", "查看门票")}${MB_CHEV}</a>` : ""}</div></div>`; }).join("")}</section>`;
+  const tickets = `<section class="mb-box"><h2>${tourL("내 티켓", "Your tickets", "我的门票")}</h2>${mbCouponsHtml(ocs, tab, "data-tkt")}
+    ${canCancel ? `<div class="mb-cxl-row"><span class="mb-okt">${tourL("사용하지 않은 티켓은 상품·수량 단위로 취소할 수 있습니다.", "Unused tickets can be cancelled by product and quantity.", "未使用的门票可按产品和数量取消。")}</span><button type="button" class="mb-btn" id="my_cancel">${tourL("티켓 취소", "Cancel tickets", "取消门票")}</button></div>` : ""}</section>`;
   const buyer = o.buyer || {};
   const _nat = natInfo(buyer.nationality);
-  const buyerCountry = _nat ? (uiState.lang === "en" ? _nat.en : _nat.ko) : (buyer.nationality || "-");
+  const buyerCountry = _nat ? (uiState.lang === "ko" ? _nat.ko : _nat.en) : (buyer.nationality || "-");
   const _rawPhone = (buyer.phone || "").trim();
   const buyerPhone = !_rawPhone ? "-" : (_rawPhone.startsWith("+") ? _rawPhone : (_nat ? `${_nat.dial} ${_rawPhone.replace(/^0/, "")}` : _rawPhone));
-  const metaLine = `${L("주문번호", "Order no.")} <strong>${escapeHtml(o.order_no)}</strong>`
-    + ` &nbsp;|&nbsp; ${L("주문일", "Ordered")} ${escapeHtml(fmtDateTime(o.created_at))}`
-    + (anyCancelled && o.cancelled_at ? ` &nbsp;|&nbsp; ${L("최근 취소", "Last cancel")} ${escapeHtml(fmtDateTime(o.cancelled_at))}` : "");
-  // 결제 내역 — 상품별 성인/아동 수 + 금액(원 주문 기준 = 발급 쿠폰 전체)
-  const payOrder = []; const payMap = new Map();
-  ocs.forEach((c) => { if (!payMap.has(c.product_id)) { payMap.set(c.product_id, { name: c.product_name, adult: 0, child: 0, amount: 0 }); payOrder.push(c.product_id); } const g = payMap.get(c.product_id); if (c.level === 2) g.child++; else g.adult++; g.amount += (c.sell || 0); });
-  const payRows = payOrder.map((pid) => { const g = payMap.get(pid); const parts = []; if (g.adult) parts.push(`${L("성인", "Adult")} ${g.adult}`); if (g.child) parts.push(`${L("아동", "Child")} ${g.child}`); return `<div class="tkpay-row"><div class="tkpay-l"><span class="tkpay-nm">${escapeHtml(g.name || "")}</span><span class="tkpay-cnt">${parts.join(" · ")}</span></div><div class="tkpay-amt">${formatWon(g.amount)}</div></div>`; }).join("");
-  const grossTotal = ocs.reduce((s, c) => s + (c.sell || 0), 0);
-  const refunded = o.refund_amount || 0;
-  const refundLabel = allCancelled ? L("전체취소", "full") : L("부분취소", "partial");
-  app.innerHTML = `<div class="my-wrap my-detail">
-    <a class="my-back" href="#/mypage">← ${L("목록으로", "Back to list")}</a>
-    <div class="my-det-head"><h2>${L("티켓 주문", "Ticket order")}</h2>${statusBadge}</div>
-    <div class="my-det-meta">${metaLine}</div>
-
-    <section class="tk-sec">
-      <div class="my-sec-head"><h3 class="tk-sec-h">${L("구매자 정보", "Buyer info")}</h3>${ticketCanEditF(o.order_no) ? `<button type="button" class="btn-outline my-edit-btn" id="my_buyer_edit">${L("수정", "Edit")}</button>` : ""}</div>
-      <table class="bk-sum-tbl bk-done-tbl">
-        <tr><th>${L("성명", "Name")}</th><td>${escapeHtml(buyer.name || "-")}</td></tr>
-        <tr><th>${L("국가", "Country")}</th><td>${escapeHtml(buyerCountry)}</td></tr>
-        <tr><th>${L("이메일", "E-mail")}</th><td>${escapeHtml(buyer.email || "")}</td></tr>
-        <tr><th>${L("휴대폰", "Mobile")}</th><td>${escapeHtml(buyerPhone)}</td></tr>
-      </table>
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${L("발급 쿠폰", "Coupons")} <span class="tk-sec-cnt">(${ocs.length})</span></h3>
-      <div class="tkd-tabs">${tabsHtml}</div>
-      <div class="my-cp-groups">${groupsHtml}</div>
-      ${isUnused && list.length ? `<p class="my-cp-guide">${L("‘바코드 보기’를 눌러 현장 POS/KIOSK에서 스캔하세요. 쿠폰 1장 = 1인 1영업장.", "Tap ‘Barcode’ to scan at the on-site POS/KIOSK. One coupon = one person, one venue.")}</p>` : ""}
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${L("결제 내역", "Payment")}</h3>
-      <div class="tkpay-card tkpay-flush">
-        ${payRows}
-        <div class="tkpay-sep"></div>
-        <div class="tkpay-row tkpay-total"><div class="tkpay-l"><span class="tkpay-nm">${L("총 결제금액", "Total paid")}</span></div><div class="tkpay-amt">${formatWon(grossTotal)}</div></div>
-        ${refunded ? `<div class="tkpay-row tkpay-refund"><div class="tkpay-l"><span class="tkpay-nm">${L("환불액", "Refunded")} (${refundLabel})</span></div><div class="tkpay-amt">−${formatWon(refunded)}</div></div>
-        <div class="tkpay-row tkpay-net"><div class="tkpay-l"><span class="tkpay-nm">${L("실 결제금액", "Net paid")}</span></div><div class="tkpay-amt">${formatWon(grossTotal - refunded)}</div></div>` : ""}
-        <div class="tkpay-method">${L("결제수단", "Payment method")} · ${L("신용카드 (목업)", "Credit card (mock)")}</div>
-      </div>
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${L("고객센터", "Customer Support")}</h3>
-      <div class="my-support-grid">
-        <div><span>${L("전화", "Phone")}</span><strong>${SUPPORT_INFO.phone}</strong></div>
-        <div><span>${L("이메일", "E-mail")}</span><strong>${SUPPORT_INFO.email}</strong></div>
-        <div><span>${L("운영시간", "Hours")}</span><strong>${L(SUPPORT_INFO.hours_ko, SUPPORT_INFO.hours_en)}</strong></div>
-      </div>
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${L("취소 규정", "Cancellation policy")}</h3>
-      <div class="my-cancel-policy free">${L("오픈형 — 사용기간 종료 전 미사용 쿠폰은 상품(권종)·수량 단위로 부분취소 가능(전액 환불). 사용완료·기간 경과분은 환불불가.", "Open ticket — unused coupons can be partially cancelled by product and quantity before the valid period ends (full refund). Used/expired are non-refundable.")}</div>
-      ${canCancelNow ? `<button id="my_cancel" class="btn-outline my-cancel-btn">${L("부분취소 / 취소", "Cancel tickets")}</button>` : ""}
-    </section>
-  </div>`;
-  app.querySelectorAll(".tkd-tab").forEach((b) => b.addEventListener("click", () => { uiState.myTicketTab = b.dataset.tkt; render(); }));
-  app.querySelectorAll(".tkd-bc-btn").forEach((b) => b.addEventListener("click", () => openTicketBarcodePopup(o.order_no, b.dataset.bc, L, b.dataset.pid)));
-  if (canCancelNow) document.getElementById("my_cancel").addEventListener("click", () => openTicketPartialCancel(o.order_no, L));
+  const canEdit = ticketCanEditF(o.order_no);
+  const buyerBox = `<section class="mb-box"><div class="mb-h2r"><h2>${tourL("구매자 정보", "Buyer info", "购买人信息")}</h2>${canEdit ? `<button type="button" class="mb-btn" id="my_buyer_edit">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
+    ${mbKv([[tourL("성명", "Name", "姓名"), escapeHtml(buyer.name || "-")], [tourL("이메일", "Email", "邮箱"), escapeHtml(buyer.email || "-")], [tourL("휴대폰", "Phone", "电话"), escapeHtml(buyerPhone)], [tourL("국적", "Nationality", "国籍"), escapeHtml(buyerCountry)]])}
+    ${!canEdit && !allCancelled ? mbNote(ticketNoEditMsgF(o.order_no, (ko, en) => tourL(ko, en))) : ""}</section>`;
+  const polBox = mbPolHtml([[usable ? "ok" : "off", tourL("사용하지 않은 티켓은 사용기간이 끝나기 전까지 상품·수량 단위로 취소할 수 있습니다(전액 환불).", "Unused tickets can be cancelled by product and quantity before the valid period ends (full refund).", "未使用的门票在有效期结束前可按产品和数量取消（全额退款）。")], ["info", tourL("사용했거나 사용기간이 지난 티켓은 환불되지 않습니다.", "Used or expired tickets are non-refundable.", "已使用或已过期的门票不予退款。")]]);
+  const gross = ocs.reduce((s, c) => s + (c.sell || 0), 0);
+  const rows = pOrder.map((pid) => `<div class="mb-pg"><h3>${escapeHtml(pMap.get(pid)[0].product_name || "")}</h3>${linesOf(pMap.get(pid)).map((x) => mbLn(`${x.nm} × ${x.n}`, formatWon(x.amt), x.cx ? tourL(`${x.cx}장 취소`, `${x.cx} cancelled`, `已取消${x.cx}张`) : "")).join("")}</div>`).join("");
+  const pay = mbPayHtml(rows, gross, o.refund_amount || 0, allCancelled ? tourL("전체", "full", "全额") : tourL("부분", "partial", "部分"));
+  app.innerHTML = mbPageHtml(tourL("주문 상세", "Order details", "订单详情"), sum + notice + mbPolM(polBox) + tickets + buyerBox + mbSupportHtml(), mbPolS(polBox) + pay);
+  app.querySelectorAll("[data-tkt]").forEach((b) => b.addEventListener("click", () => { uiState.myTicketTab = b.dataset.tkt; render(); }));
+  app.querySelectorAll(".js-mb-bc").forEach((b) => b.addEventListener("click", () => openTicketBarcodePopup(o.order_no, b.dataset.bc, L, b.dataset.pid)));
+  app.querySelectorAll(".js-mb-tkp").forEach((a) => a.addEventListener("click", () => { uiState.ticketFocusId = a.dataset.pid; uiState.ticketScrollSel = true; }));
+  if (canCancel) document.getElementById("my_cancel").addEventListener("click", () => openTicketPartialCancel(o.order_no, L));
   document.getElementById("my_buyer_edit")?.addEventListener("click", () => openTicketBuyerEditF(o.order_no));
 }
+
 
 /** 쿠폰별 바코드 팝업 — 큰 Code128 + 상품·레벨·사용기간·상태 */
 /** 토스트 (하단 중앙, 2초 자동) */
@@ -4960,71 +4985,43 @@ function tkToast(msg) {
 /** 바코드 팝업 — 미사용 쿠폰 전체 좌우 스와이프 캐러셀 + 현장 사용처리(데모) */
 function openTicketBarcodePopup(orderNo, focusNo, L, productId) {
   if (!orderNo) return;
-  const wrap = document.createElement("div");
-  wrap.className = "my-modal-back";
-  document.body.appendChild(wrap);
-  const close = () => wrap.remove();
-  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
-  // productId 지정 시 해당 상품(권종) 쿠폰만 스코프 — 장소별(스키리프트/장비렌탈 등) 오사용 방지
-  const unusedList = () => loadTicketCoupons().filter((c) => c.order_no === orderNo && c.status === "SOLD" && (!productId || c.product_id === productId));
-
-  function paint(focusNo) {
-    const list = unusedList();
-    if (!list.length) { close(); return; }
-    const slides = list.map((c) => `
-      <div class="tkbc-slide" data-cn="${escapeHtml(c.coupon_no)}">
-        <div class="tkbc-prod">${escapeHtml(c.product_name || "")}</div>
-        <div class="tkbc-lvrow">${(c.level_name === "아동" || c.level_name === "소인" || c.level_name === "성인" || c.level_name === "대인") ? `<span class="tkbc-lvpill ${(c.level_name === "아동" || c.level_name === "소인") ? "child" : "adult"}">${escapeHtml(ticketLevelLabel(c.level, c.level_name, L))}</span>` : ""}<span class="tkbc-cpn">${escapeHtml(c.coupon_name || "")}</span></div>
-        <svg class="tkbc-svg js-bc" data-code="${escapeHtml(c.coupon_no)}"></svg>
-        <div class="tkbc-no">${escapeHtml(c.coupon_no)}</div>
-        <div class="tkbc-meta">🗓 ${L("사용기간", "Valid")} ${escapeHtml(c.use_start_date || "")} ~ ${escapeHtml(c.use_end_date || "")}</div>
-        <div class="tkbc-meta">${L("판매가", "Price")} ${formatWon(c.sell)} · <span class="tkd-cp-stlabel st-SOLD">${L("미사용", "Unused")}</span></div>
-        <button type="button" class="tkbc-use" data-use="${escapeHtml(c.coupon_no)}">${L("현장 사용 처리 (데모)", "Use on-site (demo)")}</button>
-      </div>`).join("");
-    const dots = list.map((_, i) => `<i class="tkbc-dot" data-i="${i}"></i>`).join("");
-    wrap.innerHTML = `<div class="my-modal tkbc-modal tkbc-carousel">
-      <div class="tkbc-head">
-        <div class="tkbc-count"><span id="tkbc_cur">1</span> / ${list.length} ${L("매", "")}</div>
-        <button type="button" class="tkbc-x" id="tkbc_close" aria-label="close">✕</button>
-      </div>
-      <div class="tkbc-track" id="tkbc_track">${slides}</div>
-      ${list.length > 1 ? `<button type="button" class="tkbc-arrow tkbc-prev" id="tkbc_prev" aria-label="prev">‹</button><button type="button" class="tkbc-arrow tkbc-next" id="tkbc_next" aria-label="next">›</button>` : ""}
-      <div class="tkbc-dots">${dots}</div>
-      <p class="tkbc-guide">${L("좌우로 넘겨 미사용 티켓 바코드를 확인하세요. 현장 POS/KIOSK에서 스캔합니다.", "Swipe to view unused ticket barcodes. Scan at the on-site POS/KIOSK.")}</p>
-    </div>`;
-    if (window.JsBarcode) wrap.querySelectorAll(".js-bc").forEach((el) => { try { JsBarcode(el, el.dataset.code, { format: "CODE128", width: 2.4, height: 90, displayValue: false, margin: 0 }); } catch (e) {} });
-    const track = wrap.querySelector("#tkbc_track");
-    const slideEls = [...track.querySelectorAll(".tkbc-slide")];
-    const dotsEls = [...wrap.querySelectorAll(".tkbc-dot")];
-    const curEl = wrap.querySelector("#tkbc_cur");
-    const updateIdx = () => { const i = Math.min(slideEls.length - 1, Math.max(0, Math.round(track.scrollLeft / track.clientWidth))); curEl.textContent = i + 1; dotsEls.forEach((d, k) => d.classList.toggle("on", k === i)); };
-    track.addEventListener("scroll", updateIdx);
-    let startIdx = slideEls.findIndex((s) => s.dataset.cn === focusNo); if (startIdx < 0) startIdx = 0;
-    track.scrollLeft = startIdx * track.clientWidth; updateIdx();
-    const prev = wrap.querySelector("#tkbc_prev"), next = wrap.querySelector("#tkbc_next");
-    if (prev) prev.onclick = () => track.scrollBy({ left: -track.clientWidth, behavior: "smooth" });
-    if (next) next.onclick = () => track.scrollBy({ left: track.clientWidth, behavior: "smooth" });
-    dotsEls.forEach((dt, k) => dt.onclick = () => track.scrollTo({ left: k * track.clientWidth, behavior: "smooth" }));
-    // 마우스 드래그 스와이프 (데스크톱)
-    let drag = null;
-    track.addEventListener("pointerdown", (e) => { if (e.target.closest(".tkbc-use, .tkbc-arrow")) return; drag = { x: e.clientX, left: track.scrollLeft, moved: false }; });
-    track.addEventListener("pointermove", (e) => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true; track.scrollLeft = drag.left - dx; });
-    const endDrag = () => { if (!drag) return; const w = track.clientWidth; track.scrollTo({ left: Math.round(track.scrollLeft / w) * w, behavior: "smooth" }); drag = null; };
-    track.addEventListener("pointerup", endDrag);
-    track.addEventListener("pointerleave", endDrag);
-    track.style.cursor = slideEls.length > 1 ? "grab" : "default";
-    wrap.querySelector("#tkbc_close").onclick = close;
-    wrap.querySelectorAll(".tkbc-use").forEach((b) => b.onclick = () => {
-      const cn = b.dataset.use; const all = loadTicketCoupons(); const cc = all.find((x) => x.coupon_no === cn);
-      if (!cc || cc.status !== "SOLD") return;
-      cc.status = "USED"; cc.used_at = new Date().toISOString();
-      saveTicketCoupons(all);
-      tkToast(L("사용 처리되었습니다.", "Marked as used."));
-      render();      // 뒤 상세(미사용 목록·탭 카운트) 갱신
-      paint(cn);     // 캐러셀 재구성(사용된 슬라이드 제거, 없으면 닫힘)
-    });
+  // productId 지정 시 해당 상품(권종) 쿠폰만 — 장소별(리프트/렌탈 등) 오사용 방지 (기존 규칙)
+  const listOf = () => loadTicketCoupons().filter((c) => c.order_no === orderNo && c.status === "SOLD" && (!productId || c.product_id === productId));
+  const wrap = document.createElement("div"); wrap.className = "mbbc-back"; document.body.appendChild(wrap);
+  document.documentElement.style.overflow = "hidden";
+  const onKey = (e) => { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") { idx--; paint(); } else if (e.key === "ArrowRight") { idx++; paint(); } };
+  function close() { wrap.remove(); document.documentElement.style.overflow = ""; document.removeEventListener("keydown", onKey); }
+  let idx = Math.max(0, listOf().findIndex((c) => c.coupon_no === focusNo));
+  function paint() {
+    const list = listOf(); if (!list.length) { close(); return; }
+    idx = Math.max(0, Math.min(idx, list.length - 1)); const c = list[idx], n = list.length;
+    const nm = [ticketLevelLabel(c.level, c.level_name, L), c.coupon_name].filter(Boolean).join(" · ");
+    wrap.innerHTML = `<div class="mbbc" role="dialog" aria-modal="true" aria-label="Ticket barcode"><div class="mbbc-grab"></div>
+      <div class="mbbc-h"><h2>${tourL("티켓 바코드", "Ticket barcode", "门票条码")}</h2><button type="button" class="mbbc-x" aria-label="Close">${D_CLOSE}</button></div>
+      <div class="mbbc-b">
+        <div class="mbbc-t"><small>${escapeHtml(c.product_name || "")}</small><b>${escapeHtml(nm)}</b><span>${escapeHtml(tourL("사용기간", "Valid", "有效期"))} : ${escapeHtml(mbDateF(c.use_start_date))} – ${escapeHtml(mbDateF(c.use_end_date))}</span></div>
+        <div class="mbbc-card"><svg class="mbbc-svg" aria-hidden="true"></svg><p class="mbbc-no">${escapeHtml(c.coupon_no)}</p></div>
+        <p class="mbbc-tip">${MB_FI("fillgray_info")}<span>${escapeHtml(tourL("매표소·POS·키오스크에서 이 바코드를 보여 주세요. 티켓 1장 = 1인 1영업장. 스캔이 안 되면 화면 밝기를 높여 주세요.", "Show this barcode at the ticket counter, POS or kiosk. One ticket = one person, one venue. Turn up your screen brightness if it does not scan.", "请在售票处、POS或自助机出示此条码。1张门票 = 1人1个场所。无法扫描时请调高屏幕亮度。"))}</span></p>
+        ${n > 1 ? `<div class="mbbc-nav"><button type="button" class="mbbc-arr" data-nv="-1" aria-label="Previous ticket" ${idx ? "" : "disabled"}>${D_CHEV_L}</button><span class="mbbc-cnt"><b>${idx + 1}</b> / ${n}</span><button type="button" class="mbbc-arr" data-nv="1" aria-label="Next ticket" ${idx < n - 1 ? "" : "disabled"}>${D_CHEV_R}</button></div>` : ""}
+        <button type="button" class="mbbc-demo">${tourL("현장 사용 처리 (프로토타입 전용)", "Mark as used on-site (prototype only)", "现场核销（仅原型）")}</button>
+      </div></div>`;
+    const svg = wrap.querySelector(".mbbc-svg");
+    if (window.JsBarcode) { try { JsBarcode(svg, c.coupon_no, { format: "CODE128", width: 2, height: 96, displayValue: false, margin: 0 }); const w = parseFloat(svg.getAttribute("width")), h = parseFloat(svg.getAttribute("height")); if (w && h) { svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.setAttribute("preserveAspectRatio", "none"); svg.removeAttribute("width"); svg.removeAttribute("height"); } } catch (e) {} }
+    wrap.querySelector(".mbbc-x").onclick = close;
+    wrap.querySelectorAll("[data-nv]").forEach((b) => (b.onclick = () => { idx += Number(b.dataset.nv); paint(); }));
+    wrap.querySelector(".mbbc-demo").onclick = () => {
+      const all = loadTicketCoupons(); const cc = all.find((x) => x.coupon_no === c.coupon_no); if (!cc || cc.status !== "SOLD") return;
+      cc.status = "USED"; cc.used_at = new Date().toISOString(); saveTicketCoupons(all);
+      tkToast(L("사용 처리되었습니다.", "Marked as used.")); render(); paint(); // 뒤 상세(미사용 목록·개수) 갱신 → 창은 남은 티켓으로
+    };
+    // 손가락·마우스로 좌우로 밀어 넘기기 (기존 기능 유지)
+    const body = wrap.querySelector(".mbbc-b"); let x0 = null;
+    body.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) x0 = e.clientX; });
+    body.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 40) { const ni = idx + (dx < 0 ? 1 : -1); if (ni >= 0 && ni < n) { idx = ni; paint(); } } });
   }
-  paint(focusNo);
+  document.addEventListener("keydown", onKey);
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  paint(); requestAnimationFrame(() => wrap.classList.add("open"));
 }
 
 /** 수량단위 부분취소 모달 — 상품(권종)별 그룹, 레벨별 수량 선택(미사용·기간 내만) */
@@ -5035,7 +5032,7 @@ function openTicketPartialCancel(orderNo, L) {
   const cs = loadTicketCoupons().filter(cancellable);
   if (!cs.length) { uiAlert(L("취소 가능한 쿠폰이 없습니다.", "No cancellable coupons.")); return; }
   const order = []; const map = new Map();
-  cs.forEach((c) => { const k = lineKey(c); if (!map.has(k)) { map.set(k, { product_id: c.product_id, product_name: c.product_name, level: c.level, level_name: c.level_name, unit: c.sell, max: 0 }); order.push(k); } map.get(k).max++; });
+  cs.forEach((c) => { const k = lineKey(c); if (!map.has(k)) { map.set(k, { product_id: c.product_id, product_name: c.product_name, level: c.level, level_name: c.level_name, coupon_name: c.coupon_name, unit: c.sell, max: 0 }); order.push(k); } map.get(k).max++; });
   const lines = order.map((k) => map.get(k));
   const sel = {}; lines.forEach((l) => sel[lineKey(l)] = 0);
   const lineByKey = (k) => lines.find((l) => lineKey(l) === k);
@@ -5043,30 +5040,32 @@ function openTicketPartialCancel(orderNo, L) {
   const pOrder = []; const pMap = new Map();
   lines.forEach((l) => { if (!pMap.has(l.product_id)) { pMap.set(l.product_id, []); pOrder.push(l.product_id); } pMap.get(l.product_id).push(l); });
   const rowHtml = (l) => `<div class="tpc-line" data-key="${lineKey(l)}">
-      <div class="tpc-l"><span class="tpc-lv">${escapeHtml(ticketLevelLabel(l.level, l.level_name, L))}</span><span class="tpc-unit">${formatWon(l.unit)} · ${L("미사용", "unused")} ${l.max}</span></div>
+      <div class="tpc-l"><span class="tpc-lv">${escapeHtml([ticketLevelLabel(l.level, l.level_name, L), l.coupon_name].filter(Boolean).join(" · ") || "-")}</span><span class="tpc-unit">${formatWon(l.unit)} · ${L("미사용", "unused")} ${l.max}</span></div>
       <div class="tpc-step"><button type="button" class="tpc-dec" aria-label="-">−</button><span class="tpc-q">0</span><button type="button" class="tpc-inc" aria-label="+">+</button></div>
     </div>`;
   const body = pOrder.map((pid) => `<div class="tpc-group"><div class="tpc-gname">${escapeHtml(pMap.get(pid)[0].product_name || "")}</div>${pMap.get(pid).map(rowHtml).join("")}</div>`).join("");
 
   const wrap = document.createElement("div");
-  wrap.className = "my-modal-back";
-  wrap.innerHTML = `<div class="my-modal tpc-modal">
-    <h3>${L("취소할 티켓 선택", "Select tickets to cancel")}</h3>
-    <p class="my-modal-note">${L("미사용 쿠폰만 수량 단위로 취소합니다. 취소 후 되돌릴 수 없습니다.", "Only unused coupons can be cancelled by quantity. This cannot be undone.")}</p>
-    <div class="tpc-body">${body}</div>
-    <div class="my-modal-refund"><span>${L("예상 환불액", "Estimated refund")}</span><strong id="tpc_refund">${formatWon(0)}</strong></div>
-    <div class="my-modal-actions">
-      <button class="btn-outline" id="tpc_close">${L("닫기", "Close")}</button>
-      <button class="btn-cta" id="tpc_ok" disabled>${L("선택 취소하기", "Cancel selected")}</button>
-    </div>
-  </div>`;
+  wrap.className = "mbbc-back";
+  wrap.innerHTML = `<div class="mbbc mbcx tpc-modal" role="dialog" aria-modal="true" aria-label="Cancel tickets"><div class="mbbc-grab"></div>
+    <div class="mbbc-h"><h2>${L("티켓 취소", "Cancel tickets")}</h2><button type="button" class="mbbc-x" id="tpc_x" aria-label="Close">${D_CLOSE}</button></div>
+    <div class="mbcx-b"><p class="mbcx-i">${L("취소할 미사용 티켓의 수량을 고르세요. 사용했거나 사용기간이 지난 티켓은 취소할 수 없습니다.", "Choose how many unused tickets to cancel. Used or expired tickets can't be cancelled.")}</p>
+      <div class="tpc-body">${body}</div>
+      <div class="mbcx-r"><div class="mbcx-ln"><span>${L("취소할 티켓", "Tickets to cancel")}</span><b id="tpc_cnt">0</b></div><div class="mbcx-ln"><span>${L("취소 수수료", "Cancellation fee")}</span><b>${formatWon(0)}</b></div><div class="mbcx-tot"><span>${L("환불 예정액", "Refund")}</span><b id="tpc_refund">${formatWon(0)}</b></div></div>
+      <p class="mbcx-ok">${MB_FI("fillgreen_check")}<span>${L("사용하지 않은 티켓은 결제한 수단으로 전액 환불됩니다.", "Unused tickets get a full refund to your original payment method.")}</span></p></div>
+    <div class="mbcx-f"><button type="button" class="mbcx-keep" id="tpc_close">${L("취소 안 함", "Keep tickets")}</button><button type="button" class="mbcx-go" id="tpc_ok" disabled>${L("티켓을 고르세요", "Select tickets")}</button></div></div>`;
   document.body.appendChild(wrap);
-  const close = () => wrap.remove();
+  const prevOv = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden";
+  const close = () => { wrap.remove(); document.documentElement.style.overflow = prevOv; };
+  wrap.querySelector("#tpc_x").addEventListener("click", close);
+  requestAnimationFrame(() => wrap.classList.add("open"));
   const refresh = () => {
     let refund = 0, cnt = 0;
     Object.keys(sel).forEach((k) => { const l = lineByKey(k); refund += sel[k] * l.unit; cnt += sel[k]; });
     wrap.querySelector("#tpc_refund").textContent = formatWon(refund);
+    wrap.querySelector("#tpc_cnt").textContent = cnt;
     wrap.querySelector("#tpc_ok").disabled = cnt === 0;
+    wrap.querySelector("#tpc_ok").textContent = cnt ? L(`${cnt}장 취소`, `Cancel ${cnt} ticket${cnt > 1 ? "s" : ""}`) : L("티켓을 고르세요", "Select tickets");
   };
   wrap.querySelectorAll(".tpc-line").forEach((row) => {
     const key = row.dataset.key; const l = lineByKey(key);
@@ -5081,8 +5080,10 @@ function openTicketPartialCancel(orderNo, L) {
     if (cnt <= 0) return;
     // 취소 여부 확인 팝업
     showCancelModal({
-      title: L(`선택한 ${cnt}매를 취소하시겠습니까?`, `Cancel ${cnt} ticket(s)?`),
+      title: L(`선택한 ${cnt}장을 취소할까요?`, `Cancel ${cnt} ticket${cnt > 1 ? "s" : ""}?`),
       refund: refundPreview,
+      lines: [[L("취소할 티켓", "Tickets to cancel"), String(cnt)], [L("취소 수수료", "Cancellation fee"), formatWon(0)]],
+      ok: L(`${cnt}장 취소`, `Cancel ${cnt} ticket${cnt > 1 ? "s" : ""}`), keep: L("취소 안 함", "Keep tickets"),
       note: L("미사용 쿠폰만 취소되며, 취소 후 되돌릴 수 없습니다.", "Only unused coupons are cancelled. This cannot be undone."),
     }, L, () => {
       let refund = 0; const all = loadTicketCoupons();
@@ -5111,22 +5112,23 @@ function openTicketPartialCancel(orderNo, L) {
 
 /** 취소 확인 모달 (환불액 표시) */
 function showCancelModal(opt, L, onConfirm) {
-  const wrap = document.createElement("div");
-  wrap.className = "my-modal-back";
-  wrap.innerHTML = `<div class="my-modal">
-    <h3>${escapeHtml(opt.title)}</h3>
-    <div class="my-modal-refund"><span>${L("예상 환불액", "Estimated refund")}</span><strong>${formatWon(opt.refund)}</strong></div>
-    <p class="my-modal-note">${escapeHtml(opt.note || "")}</p>
-    <div class="my-modal-actions">
-      <button class="btn-outline" id="mm_close">${L("닫기", "Close")}</button>
-      <button class="btn-cta" id="mm_ok">${L("취소하기", "Confirm cancel")}</button>
+  const wrap = document.createElement("div"); wrap.className = "mbbc-back"; document.body.appendChild(wrap);
+  const prevOv = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden";
+  const close = () => { wrap.remove(); document.documentElement.style.overflow = document.querySelector(".mbbc-back") ? "hidden" : prevOv; };
+  const pd = opt.prod, lines = opt.lines || [];
+  wrap.innerHTML = `<div class="mbbc mbcx" role="dialog" aria-modal="true" aria-label="${escapeHtml(opt.title)}"><div class="mbbc-grab"></div>
+    <div class="mbbc-h"><h2>${escapeHtml(opt.title)}</h2><button type="button" class="mbbc-x" id="mm_x" aria-label="Close">${D_CLOSE}</button></div>
+    <div class="mbcx-b">
+      ${pd ? `<div class="mbcx-p"><div class="mbcx-ph">${pd.img ? `<img src="${escapeHtml(pd.img)}" alt="">` : ""}</div><div class="mbcx-nm">${pd.small ? `<small>${escapeHtml(pd.small)}</small>` : ""}<b>${escapeHtml(pd.name || "")}</b>${pd.sub ? `<span>${escapeHtml(pd.sub)}</span>` : ""}</div></div>` : ""}
+      <div class="mbcx-r">${lines.map(([k, v]) => `<div class="mbcx-ln"><span>${escapeHtml(k)}</span><b>${v}</b></div>`).join("")}<div class="mbcx-tot"><span>${L("환불 예정액", "Refund")}</span><b>${formatWon(opt.refund)}</b></div></div>
+      ${opt.note ? `<p class="${opt.refund > 0 ? "mbcx-ok" : "mbcx-no"}">${MB_FI(opt.refund > 0 ? "fillgreen_check" : "fillgray_info")}<span>${escapeHtml(opt.note)}</span></p>` : ""}
+      <p class="mbcx-n">${L("취소한 뒤에는 되돌릴 수 없습니다.", "Once cancelled, this can't be restored.")}</p>
     </div>
-  </div>`;
-  document.body.appendChild(wrap);
-  const close = () => wrap.remove();
+    <div class="mbcx-f"><button type="button" class="mbcx-keep" id="mm_close">${escapeHtml(opt.keep || L("취소 안 함", "Keep booking"))}</button><button type="button" class="mbcx-go" id="mm_ok">${escapeHtml(opt.ok || L("취소하기", "Cancel booking"))}</button></div></div>`;
   wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
-  wrap.querySelector("#mm_close").addEventListener("click", close);
-  wrap.querySelector("#mm_ok").addEventListener("click", () => { close(); onConfirm(); });
+  wrap.querySelector("#mm_x").onclick = close; wrap.querySelector("#mm_close").onclick = close;
+  wrap.querySelector("#mm_ok").onclick = () => { close(); onConfirm(); };
+  requestAnimationFrame(() => wrap.classList.add("open"));
 }
 
 /** 내 계정정보 (My Profile) — 새 디자인 (PO 11-30 · 가입 항목 + 휴대폰(선택))
@@ -5648,7 +5650,7 @@ function renderTourCategory(app, catId) {
 
 /* ─── 투어 상품 상세 (#/tour/p/:id) — v0.8.55 피드백 반영(PO 2026-09-30) ─── */
 function tourStateF(pid) {
-  if (!uiState.tour || uiState.tour.pid !== pid) uiState.tour = { pid, date: "", optId: "", qty: {}, month: "", viewOpt: "", open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, notice: "" };
+  if (!uiState.tour || uiState.tour.pid !== pid) uiState.tour = { pid, date: "", optId: "", qty: {}, month: "", viewOpt: "", open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, notice: "", moved: {} };
   return uiState.tour;
 }
 /** 이미지 확대 보기(라이트박스) — 갤러리·프로그램·출발지 상세 이미지 공용. ‹ › 이동 · Esc/배경 클릭 닫기 */
@@ -5716,170 +5718,199 @@ function renderTourDetail(app, pid) {
       ${nImgT ? `<div class="st-galw"><div class="st-gal n${Math.min(nImgT, 5)}" id="stGal">${slides.map((u, i) => `<button type="button" class="st-ph${i >= 5 ? " xtra" : ""} js-tr-ph" data-i="${i}" aria-label="Photo ${i + 1}"><img src="${escapeHtml(u)}" alt="" ${i ? 'loading="lazy"' : ""}>${(i === 2 && nImgT > 3) || (i === 4 && nImgT > 5) ? `<span class="st-all">${escapeHtml(tourL(`사진 ${nImgT}장 모두 보기`, `See all ${nImgT} photos`, `查看全部 ${nImgT} 张`))}</span>` : ""}</button>`).join("")}</div><span class="st-gcnt" id="stGcnt">1 / ${nImgT}</span></div>` : ""}
     </div>`;
 
-  /* Overview — 배지 3 + 공통 조건 + 개요(Show more) */
-  const langs = (p.guide_langs || []).map((c) => tl3(TOUR_LABELS_F.lang[c]) || c).join(" · ");
-  const badges = `<div class="tr-badges">
-      ${langs ? `<span class="tr-badge">${TR_ICON.globe}<span>${escapeHtml(langs)}</span></span>` : ""}
-      ${p.tour_type ? `<span class="tr-badge">${TR_ICON.users}<span>${escapeHtml(tl3(TOUR_LABELS_F.type[p.tour_type]) || p.tour_type)}</span></span>` : ""}
-      ${p.meeting_type ? `<span class="tr-badge">${TR_ICON.pin}<span>${escapeHtml(tl3(TOUR_LABELS_F.meet[p.meeting_type]) || p.meeting_type)}</span></span>` : ""}
-    </div>`;
-  const fcLine = tourFreeCancelLineF(p.free_cancel);
-  const conds = `<ul class="tr-conds">${fcLine ? `<li>${TR_ICON.shield}<span>${escapeHtml(fcLine)}</span></li>` : ""}<li>${TR_ICON.bolt}<span>${tourL("예약 즉시 확정", "Instant confirmation", "即时确认")}</span></li></ul>`;
-  const ov = tourTx(p.content, "overview"); const ovLong = ov.length > 260;
-  const overview = `<section id="tr-sec-overview" class="tkf-sec tr-sec-first"><div class="tr-ovcard"><div class="overview-item-label">Overview</div>${badges}${conds}
-      <div class="tr-ovtext ${ovLong && !S.ovMore ? "clamp" : ""}">${escapeHtml(ov).replace(/\n/g, "<br>")}</div>
-      ${ovLong ? `<button type="button" class="tr-more js-tr-ovmore">${S.ovMore ? tourL("접기", "Show less", "收起") : tourL("더보기", "Show more", "展开")}</button>` : ""}</div></section>`;
+  /* ══ 디자인 3차 투어 상세 본문 (12-03) — 기능·정책은 기존 그대로(날짜 먼저 · 옵션별 운영일 · 잔여석 · 날짜 바꾸면 안내 후 초기화 · 회원 예약), 모양만 디자인 ══ */
+  const isPriv = p.tour_type === "PRIVATE"; // 가격 단위 = 차량(프라이빗) / 사람(조인)
+  const unitN = (n) => isPriv ? tourL(`차량 ${n}대`, `${n} vehicle${n === 1 ? "" : "s"}`, `${n}辆车`) : tourL(`${n}명`, `${n} ${n === 1 ? "person" : "people"}`, `${n}人`);
+  const fmtD = (ds) => { if (!ds) return ""; if (uiState.lang === "ko") return ds; return new Date(ds + "T00:00:00").toLocaleDateString(uiState.lang === "zh" ? "zh-CN" : "en-US", { weekday: "short", year: "numeric", month: "short", day: "numeric" }); };
+  const optLabel = (o) => { const nm = tourTx(o, "name"); return new RegExp(`^${letter(o)}\\s*[:：]`).test(nm) ? nm : `${tourL(`옵션 ${letter(o)}`, `Option ${letter(o)}`, `套餐 ${letter(o)}`)} · ${nm}`; }; // 라이브 옵션명은 「A : …」로 시작 → 글자 두 번 안 나오게
+  const textHtml = (s) => String(s || "").split(/\n{2,}/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${escapeHtml(x).replace(/\n/g, "<br>")}</p>`).join("");
 
-  /* Options — 날짜(2달) → 옵션(1행씩, 가격 없음) → 수량 */
-  const dayAgg = {}; // ds → { st: ok | full }
+  /* Overview — 정보 상자(언어 · 투어 유형 · 만나는 곳 + 초록 조건 줄) + 소개(3줄 · 더 보기) */
+  const langs = (p.guide_langs || []).map((c) => tl3(TOUR_LABELS_F.lang[c]) || c).join(" · ");
+  const fcLine = tourFreeCancelLineF(p.free_cancel);
+  const facts = `<div class="st-box tr-facts">
+      <div><span class="k2">${tourL("가이드 언어", "Languages", "导游语言")}</span><span class="v">${escapeHtml(langs || "-")}</span></div>
+      <div><span class="k2">${tourL("투어 유형", "Tour type", "行程类型")}</span><span class="v">${escapeHtml(tl3(TOUR_LABELS_F.type[p.tour_type]) || p.tour_type || "-")}</span></div>
+      <div><span class="k2">${tourL("만나는 곳", "Meeting", "集合方式")}</span><span class="v">${escapeHtml(tl3(TOUR_LABELS_F.meet[p.meeting_type]) || p.meeting_type || "-")}</span></div>
+      <div class="tr-tconds">${fcLine ? `<span>${SR_CHECK}${escapeHtml(fcLine)}</span>` : ""}<span>${SR_CHECK}${tourL("예약 즉시 확정", "Instant confirmation", "即时确认")}</span></div></div>`;
+  const ov = tourTx(p.content, "overview");
+  const overview = `<section id="tr-sec-overview" class="st-sec tkd-sec"><div class="tr-ov">${facts}
+      ${ov ? `<div class="st-box st-desc${S.ovMore ? "" : " clamp"}"><h3>Description</h3><div class="st-dbody">${textHtml(ov)}</div><button type="button" class="st-more js-tr-ovmore">${escapeHtml(S.ovMore ? tourL("접기", "Show less", "收起") : tourL("더 보기", "Show more", "展开"))}${D_CHEV_D(16)}</button></div>` : ""}</div></section>`;
+
+  /* ① 날짜 — 디자인 .tcal (PC 2달 · 모바일 1달 · 예약 가능일 = 보라 점) */
+  const dayAgg = {}; // ds → { ok } · 판매일인데 모든 옵션 불가 = 예약마감
   opts.forEach((o) => ctx.sale[o.id].forEach((ds) => {
     if (ds < ctx.minDate) return;
     const s = tourDayStateF(p, o, ds, ctx); const a = dayAgg[ds] || (dayAgg[ds] = { ok: false });
     if (s.ok) a.ok = true;
   }));
-  Object.values(dayAgg).forEach((a) => { a.st = a.ok ? "ok" : "full"; }); // 판매일인데 모든 옵션 불가 → 예약마감(검정)
   const saleDays = Object.keys(dayAgg).sort();
   if (S.date && !(dayAgg[S.date] && dayAgg[S.date].ok)) { S.date = ""; S.optId = ""; S.qty = {}; }
   const monthOf = (ds) => ds.slice(0, 7);
   const addM = (ym, n) => { const [y, m] = ym.split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
   const firstOk = saleDays.find((d) => dayAgg[d].ok) || saleDays[0] || ctx.minDate;
   if (!S.month) S.month = monthOf(S.date || firstOk);
+  const calN = window.innerWidth >= 768 ? 2 : 1; // 태블릿부터 2달 (모바일 1달)
   const minM = monthOf(saleDays[0] || ctx.minDate), maxM = monthOf(saleDays[saleDays.length - 1] || ctx.minDate);
+  if (S.month < minM) S.month = minM;
   const wd = tourL("일월화수목금토", "SMTWTFS", "日一二三四五六").split("");
   const monthHtml = (ym) => {
     const [cy, cm] = ym.split("-").map(Number); const firstDow = new Date(cy, cm - 1, 1).getDay(), lastDay = new Date(cy, cm, 0).getDate();
-    let cells = wd.map((w) => `<span class="tr-cal-wd">${w}</span>`).join("") + "<span></span>".repeat(firstDow);
+    const cells = []; for (let i = 0; i < firstDow; i++) cells.push("<span></span>");
     for (let dd = 1; dd <= lastDay; dd++) {
       const ds = `${cy}-${String(cm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`; const a = dayAgg[ds];
-      const cls = a ? a.st : "off";
-      cells += `<button type="button" class="tr-cal-d ${cls} ${S.date === ds ? "sel" : ""}" ${a && a.ok ? `data-d="${ds}"` : "disabled"} title="${a ? escapeHtml(tl3(TOUR_ST_LABEL[a.st])) : ""}">${dd}${a ? "<i></i>" : ""}</button>`;
+      const cls = a ? (a.ok ? " av" : " full") : "";
+      cells.push(`<button type="button" class="day${cls}${S.date === ds ? " sel" : ""}" ${a && a.ok ? `data-d="${ds}"` : "disabled"} aria-label="${escapeHtml(fmtD(ds))}${a ? ` · ${escapeHtml(tl3(TOUR_ST_LABEL[a.ok ? "ok" : "full"]))}` : ""}"><span>${dd}</span></button>`);
     }
+    while (cells.length % 7) cells.push("<span></span>");
+    const wk = []; for (let i = 0; i < cells.length; i += 7) wk.push(`<div class="wk">${cells.slice(i, i + 7).join("")}</div>`);
     const title = uiState.lang === "ko" ? `${cy}년 ${cm}월` : new Date(cy, cm - 1, 1).toLocaleDateString(uiState.lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "long" });
-    return `<div class="tr-cal-m"><div class="tr-cal-mt">${title}</div><div class="tr-cal-grid">${cells}</div></div>`;
+    return `<div class="dm"><div class="dm-t">${title}</div><div class="wds">${wd.map((w) => `<span>${w}</span>`).join("")}</div><div class="dm-days">${wk.join("")}</div></div>`;
   };
-  const cal = `<div class="tr-cal2">
-      <div class="tr-cal-lg"><span class="tr-lg ok">${tl3(TOUR_ST_LABEL.ok)}</span><span class="tr-lg full">${tl3(TOUR_ST_LABEL.full)}</span><span class="tr-hint">${tourL("이용일 전날까지 예약할 수 있습니다", "Book by the day before the tour", "最晚需提前1天预订")}</span></div>
-      <div class="tr-cal-wrap"><button type="button" class="tr-cal-arrow js-tr-mon" data-m="-1" ${S.month <= minM ? "disabled" : ""} aria-label="prev">‹</button>
-        <div class="tr-cal-months">${monthHtml(S.month)}${monthHtml(addM(S.month, 1))}</div>
-        <button type="button" class="tr-cal-arrow js-tr-mon" data-m="1" ${addM(S.month, 1) >= maxM ? "disabled" : ""} aria-label="next">›</button></div></div>`;
-  const chips = opts.map((o) => {
+  const lastShown = addM(S.month, calN - 1);
+  const cal = `<div class="tcal">
+      <div class="dnav"><button type="button" class="dnav-b js-tr-mon" data-m="-1" ${S.month <= minM ? "disabled" : ""} aria-label="Previous month">${D_CHEV_L}</button><span class="tdate-s">${S.date ? `<b>${escapeHtml(fmtD(S.date))}</b>` : tourL("날짜를 선택하세요", "Select a date", "请选择日期")}</span><button type="button" class="dnav-b js-tr-mon" data-m="1" ${lastShown >= maxM ? "disabled" : ""} aria-label="Next month">${D_CHEV_R}</button></div>
+      <div class="dmonths">${Array.from({ length: calN }, (_, i) => monthHtml(addM(S.month, i))).join("")}</div>
+      <div class="tlegend"><span><i></i>${tl3(TOUR_ST_LABEL.ok)}</span><span><i class="no"></i>${tl3(TOUR_ST_LABEL.full)}</span><span class="tr-cut">${tourL("이용일 전날까지 예약할 수 있습니다", "Book by the day before the tour", "最晚需提前1天预订")}</span></div></div>`;
+
+  /* ② 옵션 — 디자인 .topt (글자 원 + 이름 한 줄 · 금액 없음 = 라이브와 같음 · PO 12-03) · 날짜를 먼저 고른다(기존 흐름) */
+  const optRows = opts.map((o) => {
     const s = S.date ? tourDayStateF(p, o, S.date, ctx) : null; const can = !!(s && s.ok);
-    const tag = !S.date ? "" : can ? "" : (s.st === "full" || s.st === "closed") ? `<em class="tr-st full">${tl3(TOUR_ST_LABEL.full)}</em>` : `<em class="tr-st none">${tourL("운영하지 않는 날", "Not available", "当日不运营")}</em>`;
-    return `<button type="button" class="tr-chip ${S.optId === o.id ? "sel" : ""} ${S.date && !can ? "na" : ""}" data-o="${escapeHtml(o.id)}" ${!S.date || !can ? "disabled" : ""}><b>${letter(o)}</b><span class="tr-chip-n">${escapeHtml(tourTx(o, "name"))}</span>${tag}</button>`;
+    const tag = !S.date || can ? "" : `<span class="na">${(s.st === "full" || s.st === "closed") ? tl3(TOUR_ST_LABEL.full) : tourL("운영하지 않는 날", "Not available", "当日不运营")}</span>`;
+    return `<button type="button" class="topt" role="radio" data-o="${escapeHtml(o.id)}" aria-pressed="${S.optId === o.id}" aria-checked="${S.optId === o.id}" ${can ? "" : "disabled"}><span class="lt">${letter(o)}</span><span class="tx"><b>${escapeHtml(tourTx(o, "name"))}</b></span>${tag}</button>`;
   }).join("");
-  let qtyHtml = "", total = 0, cnt = 0; const lines = [];
+
+  /* ③ 수량 — 디자인 .passbox (옵션 이름 + 단위 안내 · 권종 줄 · ± ) · 잔여석·최대 20 제한은 기존 그대로 */
+  let total = 0, cnt = 0; const lines = []; let qtyHtml;
   if (selOpt && S.date) {
     const st = tourDayStateF(p, selOpt, S.date, ctx); const prices = tourDayPricesF(p, selOpt, S.date, ctx.rates);
     const remain = st.max != null ? Math.max(0, st.max - st.heads) : null;
     const curSum = Object.values(S.qty).reduce((a, b) => a + (b || 0), 0);
-    qtyHtml = prices.map(({ q, sell }) => { const n = S.qty[q.id] || 0; if (n && sell != null) { total += sell * n; cnt += n; lines.push({ q, sell, n }); }
-      return `<div class="tr-qrow ${n > 0 ? "on" : ""}"><span class="tr-qname">${escapeHtml(tourTx(q, "name") || "-")}</span><span class="tr-qprice">${sell == null ? "-" : formatWon(sell)}</span><span class="tkf-step"><button type="button" class="tkf-pqbtn js-tr-q" data-q="${escapeHtml(q.id)}" data-d="-1" ${n <= 0 ? "disabled" : ""}>−</button><span>${n}</span><button type="button" class="tkf-pqbtn js-tr-q" data-q="${escapeHtml(q.id)}" data-d="1" ${(remain != null && curSum >= remain) || curSum >= 20 || sell == null ? "disabled" : ""}>+</button></span></div>`; }).join("");
-    if (remain != null && remain <= 5) qtyHtml += `<div class="tr-hint" style="margin-top:4px">${escapeHtml(tourL("이 날짜는 잔여 좌석이 얼마 남지 않았습니다.", "Only a few spots left for this date.", "该日期名额所剩不多。"))}</div>`;
-  }
-  const optBox = `<section id="tr-sec-options" class="tkf-sec">
-      <div class="tr-optbox">
-        <div class="tr-optbox-h"><h2 style="margin:0">${tourL("투어 날짜 및 옵션", "Tour Date & Option", "出行日期及套餐")}</h2><button type="button" class="tr-link js-tr-reset">${tourL("초기화", "Reset", "重置")}</button></div>
-        ${S.notice ? `<div class="tr-warn">${escapeHtml(S.notice)}</div>` : ""}
-        <div class="tr-step"><div class="tr-step-h"><span class="tr-stepn">1</span>${tourL("이용일 선택", "Select a date", "选择日期")}${S.date ? ` <strong class="tr-picked">${escapeHtml(S.date)}</strong>` : ""}</div>${saleDays.length ? cal : `<div class="tkf-empty">${tourL("예약 가능한 날짜가 없습니다.", "No dates available.", "暂无可预订日期。")}</div>`}</div>
-        <div class="tr-step"><div class="tr-step-h"><span class="tr-stepn">2</span>${tourL("옵션 선택", "Select an option", "选择套餐")}${!S.date ? ` <span class="tr-hint">${tourL("먼저 날짜를 선택하세요", "Select a date first", "请先选择日期")}</span>` : ""}</div><div class="tr-chips">${chips}</div></div>
-        <div class="tr-step"><div class="tr-step-h"><span class="tr-stepn">3</span>${tourL("수량 선택", "Select quantity", "选择数量")}${!selOpt ? ` <span class="tr-hint">${tourL("옵션을 선택하면 수량을 고를 수 있습니다", "Select an option first", "请先选择套餐")}</span>` : ""}</div>${qtyHtml}</div>
-        <div class="tr-optbox-f"><div class="tr-optbox-sum"><span class="tr-hint">${tourL("합계", "Total", "合计")}</span> <strong class="tr-total ${total > 0 ? "on" : ""}">${formatWon(total)}</strong></div><button type="button" class="btn-cta tr-book-sm js-tr-book" ${cnt ? "" : "disabled"}>${tourL("바로 예약", "Book now", "立即预订")}</button></div>
+    const rowsH = prices.map(({ q, sell }) => { const n = S.qty[q.id] || 0; if (n && sell != null) { total += sell * n; cnt += n; lines.push({ q, sell, n }); }
+      return `<li class="opt${n ? " on-cart" : ""}"><div class="on"><b>${escapeHtml(tourTx(q, "name") || "-")}</b><span class="vd">${isPriv ? tourL("차량 1대", "per vehicle", "每辆车") : tourL("1인", "per person", "每人")}</span></div><span class="op">${sell == null ? "-" : formatWon(sell)}</span>
+        <div class="stp"><button type="button" class="js-tr-q" data-q="${escapeHtml(q.id)}" data-d="-1" ${n <= 0 ? "disabled" : ""} aria-label="Remove one">${D_MINUS}</button><output aria-live="polite">${n}</output><button type="button" class="js-tr-q" data-q="${escapeHtml(q.id)}" data-d="1" ${(remain != null && curSum >= remain) || curSum >= 20 || sell == null ? "disabled" : ""} aria-label="Add one">${D_PLUS}</button></div></li>`; }).join("");
+    const few = remain != null && remain <= 5 ? `<p class="tr-few">${escapeHtml(tourL("이 날짜는 잔여 좌석이 얼마 남지 않았습니다.", "Only a few spots left for this date.", "该日期名额所剩不多。"))}</p>` : "";
+    qtyHtml = `<div class="passbox tqty"><div class="pass-h"><div><b>${escapeHtml(fmtD(S.date))} · ${escapeHtml(optLabel(selOpt))}</b><span>${isPriv ? tourL("차량 1대 가격", "Price per vehicle", "每辆车价格") : tourL("1인 가격", "Price per person", "每人价格")}</span></div></div><ul class="opts">${rowsH}</ul>${few}</div>`;
+  } else qtyHtml = `<div class="passbox tqty"><p class="ph">${tourL("옵션을 먼저 선택하세요", "Select an option first", "请先选择套餐")}</p></div>`;
+  const anyPick = !!(S.date || S.optId || cnt);
+  const noteAt = !S.date ? 1 : !S.optId ? 2 : 3; // 안내 문구 = 지금 고를 단계 제목 바로 위 (PO 12-03)
+  const warn = (n) => S.notice && noteAt === n ? `<div class="tr-warn">${escapeHtml(S.notice)}</div>` : "";
+  const optBox = `<section id="tr-sec-options" class="st-sec tkd-sec"><div class="tk-sh"><h2 class="st-h2">${tourL("투어 날짜 · 옵션", "Tour date & options", "出行日期及套餐")}</h2>${anyPick ? `<button type="button" class="lnk js-tr-reset">${tourL("초기화", "Reset", "重置")}</button>` : ""}</div>
+      <div class="tr-steps">
+        <div class="qstep" id="tr-step-1">${warn(1)}<h3><span class="no">1</span>${tourL("날짜 선택", "Select a date", "选择日期")}</h3>${saleDays.length ? cal : `<div class="tkf-empty">${tourL("예약 가능한 날짜가 없습니다.", "No dates available.", "暂无可预订日期。")}</div>`}</div>
+        <div class="qstep" id="tr-step-2">${warn(2)}<h3><span class="no">2</span>${tourL("옵션 선택", "Select an option", "选择套餐")}${!S.date ? `<small>${tourL("먼저 날짜를 선택하세요", "Select a date first", "请先选择日期")}</small>` : ""}</h3><div class="topts" role="radiogroup" aria-label="Options">${optRows}</div></div>
+        <div class="qstep" id="tr-step-3">${warn(3)}<h3><span class="no">3</span>${tourL("수량 선택", "Select quantity", "选择数量")}</h3>${qtyHtml}</div>
       </div></section>`;
 
-  /* 가격 카드(우측 고정) */
+  /* 가격 상자(PC 오른쪽 · 따라옴) + 하단 바·시트(태블릿·모바일) — 티켓 장바구니와 같은 상자 */
   const from = tourFromPriceF(p); const vt = selOpt ? tourTimesF(selOpt) : null;
-  const aside = `<aside class="tr-aside"><div class="tr-pcard">
-      ${selOpt && S.date ? `<div class="tr-pc-opt"><b class="tr-pc-l">${letter(selOpt)}</b> ${escapeHtml(tourTx(selOpt, "name"))}</div><div class="tr-pc-row">${escapeHtml(S.date)}${vt && vt.start ? ` · ${TR_ICON.clock} ${escapeHtml(tourRangeF(vt))}` : ""}</div>
-        ${tourFcDeadlineF(p.free_cancel, S.date) ? `<div class="tr-pc-fc">${TR_ICON.shield}<span>${escapeHtml(tourFcDeadlineF(p.free_cancel, S.date))}</span></div>` : ""}
-        ${lines.length ? lines.map((l) => `<div class="tr-pc-line"><span>${escapeHtml(tourTx(l.q, "name"))}</span><span>${formatWon(l.sell)} × ${l.n}</span></div>`).join("") : `<div class="tr-hint" style="margin:8px 0">${tourL("수량을 선택하세요", "Select quantity", "请选择数量")}</div>`}
-        <div class="tr-pc-total"><span>${tourL("총 금액", "Total", "总金额")}</span><strong class="${total > 0 ? "on" : ""}">${formatWon(total)}</strong></div>
-        <button type="button" class="btn-cta js-tr-book" style="width:100%" ${cnt ? "" : "disabled"}>${tourL("바로 예약", "Book now", "立即预订")}</button>`
-      : `<div class="tr-pc-from">${from != null ? `<span>${tourL("최저", "From", "起")}</span> <strong>${formatWon(from)}</strong>` : ""}</div>
-        ${fcLine ? `<div class="tr-pc-fc">${TR_ICON.shield}<span>${escapeHtml(fcLine)}</span></div>` : ""}
-        <button type="button" class="btn-cta js-tr-goopt" style="width:100%">${tourL("옵션 선택", "Select options", "选择套餐")}</button>`}
-    </div></aside>`;
+  const fcDl = S.date ? tourFcDeadlineF(p.free_cancel, S.date) : "";
+  const cnote = (fcDl || fcLine) ? `<p class="tr-cnote">${SR_CHECK}<span>${escapeHtml(fcDl || fcLine)}</span></p>` : "";
+  const grp = cnt ? `<div class="tkc-grp"><div class="tkc-gh"><b>${escapeHtml(optLabel(selOpt))}</b></div>${lines.map((l) => `<div class="tkc-ci"><span class="n"><span class="nm">${escapeHtml(tourTx(l.q, "name"))}</span><small>× ${l.n}</small></span><span class="p">${formatWon(l.sell * l.n)}</span><button type="button" class="tkc-x js-tr-rm" data-q="${escapeHtml(l.q.id)}" aria-label="Remove">${D_CLOSE}</button></div>`).join("")}</div>` : "";
+  const head = `<div class="tkc-h"><h3>${SR_IC("fill_ticket", "tkc-hic")}${tourL("내 투어", "Your tour", "我的行程")}</h3></div>`;
+  const cart = cnt
+    ? `<div class="tkc tr-cart">${head}
+        <div class="tr-tsum"><div><span>${tourL("날짜", "Date", "日期")}</span><b>${escapeHtml(fmtD(S.date))}</b></div>${vt && vt.start ? `<div><span>${tourL("시간", "Time", "时间")}</span><b>${escapeHtml(tourRangeF(vt))}</b></div>` : ""}<div><span>${tourL("옵션", "Option", "套餐")}</span><b>${letter(selOpt)}</b></div></div>
+        <div class="tkc-items">${grp}</div>
+        <div class="tkc-tot"><span>${escapeHtml(tourL("합계 ", "Total ", "合计 ") + unitN(cnt))}</span><b>${formatWon(total)}</b></div>
+        <button type="button" class="d-btn-primary tkc-go js-tr-book">${tourL("예약하기", "Book now", "立即预订")}</button>${cnote}
+        ${currentUser() ? "" : `<p class="tkc-mem">${SR_CHECK}<span>${tourL("로그인 후 예약", "Sign in to book", "登录后预订")}</span></p>`}</div>`
+    : `<div class="tkc tr-cart">${head}
+        <div class="tkc-pv"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${srAmtHtml(from || 0, "", true)}</div>${cnote}
+        <p class="tkc-empty">${S.date || S.optId ? tourL("수량을 고르면 합계가 보입니다.", "Choose a quantity to see the total.", "选择数量后显示合计。") : tourL("날짜와 옵션을 선택하세요.", "Choose a date and an option.", "请选择日期和套餐。")}</p>
+        <button type="button" class="d-btn-primary tkc-go js-tr-goopt">${tourL("옵션 선택", "Select options", "选择套餐")}</button></div>`;
+  const aside = `<aside class="tk-cart tr-cartw">${cart}</aside>`;
+  const shOpen = !!uiState.trSheet && cnt > 0; if (!cnt) uiState.trSheet = false;
+  const bar = cnt
+    ? `<div class="tkc-bar${shOpen ? " lift" : ""}"><button type="button" class="tkc-sum js-tr-sheet" aria-expanded="${shOpen}"><span class="lc-pk">${escapeHtml(unitN(cnt))}</span><span class="tkc-sum-r"><span class="lc-amt"><span class="cur">KRW</span><b>${total.toLocaleString("en-US")}</b></span><span class="tkc-view">${tourL(shOpen ? "닫기" : "담은 내역", shOpen ? "Hide" : "View", shOpen ? "收起" : "查看")}${D_CHEV_D(16)}</span></span></button><button type="button" class="d-btn-primary tkc-go js-tr-book">${tourL("예약하기", "Book now", "立即预订")}</button></div>`
+    : `<div class="tkc-bar"><div class="tkc-sum"><span class="lc-pk">${escapeHtml(t("memberRate"))}</span>${srAmtHtml(from || 0, "", true)}</div><button type="button" class="d-btn-primary tkc-go js-tr-goopt">${tourL("옵션 선택", "Select options", "选择套餐")}</button></div>`;
+  const sheet = shOpen ? `<div class="tkc-dim js-tr-sheetx"></div><div class="tkc-sheet" role="dialog" aria-label="Your tour"><div class="sh-handle"><i></i></div><div class="tkc-sh-h"><h2>${tourL("내 투어", "Your tour", "我的行程")}</h2></div><div class="tkc-items"><div class="tr-tsum"><div><span>${tourL("날짜", "Date", "日期")}</span><b>${escapeHtml(fmtD(S.date))}</b></div>${vt && vt.start ? `<div><span>${tourL("시간", "Time", "时间")}</span><b>${escapeHtml(tourRangeF(vt))}</b></div>` : ""}</div>${grp}${cnote}</div></div>` : "";
 
-  /* Itinerary & Inclusions */
+  /* Itinerary & inclusions — 옵션 칸(회색 바) → 시간 + Expand all → 세로 일정(시간 | 점 | 내용) → 포함/불포함 2단 */
   const it = viewOpt.itin; const vtt = tourTimesF(viewOpt); const nameOf = (s) => tourTx(s, "name");
-  const stopBody = (list) => list.map((s) => `<div class="tr-stop"><div class="tr-stop-h"><strong>${escapeHtml(tourStopTimeF(s))}</strong> ${escapeHtml(nameOf(s))}${tourStopCustomF(s) ? ` <span class="tr-cpick">${escapeHtml(tourL("고객 지정", "You choose", "自选地点"))}</span>` : ""}${s.map_url && !tourStopCustomF(s) ? ` <a href="${escapeHtml(s.map_url)}" target="_blank" rel="noopener" class="tr-link">${tourL("지도 보기", "Open map", "查看地图")} ↗</a>` : ""}</div>${tourTx(s, "detail") ? `<div class="tkf-detail-html tr-stop-d js-tr-lbgroup">${tourTx(s, "detail")}</div>` : ""}</div>`).join("");
-  const rows = [];
   const deps = it.departures.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
   const arrs = it.arrivals.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
-  const more = (n) => (n > 1 ? ` ${tourL(`외 ${n - 1}곳`, `+${n - 1} more`, `等${n}处`)}` : "");
-  if (deps.length) rows.push({ k: "dep", kind: "dep", time: `${deps[0].time}~`, title: `${tourL("출발", "Departure", "出发")} · ${nameOf(deps[0])}${more(deps.length)}`, body: stopBody(deps) + (tourTx(it, "notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "notice"))}</div>` : "") });
-  it.programs.forEach((g, i) => rows.push({ k: "p" + i, kind: "prg", time: `${g.time_from || ""}${g.time_to ? "–" + g.time_to : ""}`, title: tourTx(g, "name"),
-    body: `${g.stay_min !== "" && g.stay_min != null ? `<div class="tr-stay">${TR_ICON.clock} ${escapeHtml(tourL(`${g.stay_min}분 체류`, `${g.stay_min >= 60 ? `${Math.floor(g.stay_min / 60)} hr${g.stay_min % 60 ? " " + (g.stay_min % 60) + " min" : ""}` : g.stay_min + " min"} stay`, `停留${g.stay_min}分钟`))}</div>` : ""}${tourTx(g, "desc") ? `<div class="tr-desc">${escapeHtml(tourTx(g, "desc"))}</div>` : ""}${(g.images || []).length ? `<div class="tr-imgs">${g.images.map((m, k) => `<img src="${escapeHtml(m.data_url)}" alt="" class="js-tr-pimg" data-p="${i}" data-k="${k}" title="${tourL("크게 보기", "View larger", "查看大图")}">`).join("")}</div>` : ""}` }));
-  if (arrs.length) rows.push({ k: "arr", kind: "arr", time: tourStopCustomF(arrs[0]) ? "" : `${arrs[0].time}~`, title: `${tourL("도착", "Arrival", "抵达")} · ${nameOf(arrs[0])}${more(arrs.length)}`, body: stopBody(arrs) + (tourTx(it, "arr_notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "arr_notice"))}</div>` : "") });
-  const allOpen = rows.length && rows.every((r) => S.open[`${viewOpt.id}|${r.k}`]);
-  const tl = rows.map((r) => { const key = `${viewOpt.id}|${r.k}`; const open = !!S.open[key];
-    return `<div class="tr-tl ${r.kind} ${open ? "open" : ""}"><button type="button" class="tr-tl-h js-tr-row" data-k="${escapeHtml(key)}"><span class="tr-tl-dot"></span><span class="tr-tl-time">${escapeHtml(r.time)}</span><span class="tr-tl-title">${escapeHtml(r.title)}</span><span class="tr-tl-chev">${TR_ICON.chev}</span></button>${open ? `<div class="tr-tl-b">${r.body || ""}</div>` : ""}</div>`; }).join("");
-  const incList = (arr, kind, isMore) => { const all = (arr || []).filter((x) => x && (x.en || x.zh)); const shown = isMore ? all : all.slice(0, 3);
-    return `<ul class="tr-inc ${kind}">${shown.map((x) => `<li>${kind === "in" ? TR_ICON.check : TR_ICON.x}<span>${escapeHtml((uiState.lang === "zh" && x.zh) ? x.zh : (x.en || x.zh || ""))}</span></li>`).join("") || `<li class="tr-hint">-</li>`}</ul>${all.length > 3 ? `<button type="button" class="tr-more js-tr-incmore" data-k="${kind}">${isMore ? tourL("접기", "Show less", "收起") : tourL(`전체 보기 (${all.length})`, `Show all (${all.length})`, `查看全部 (${all.length})`)}</button>` : ""}`; };
-  const itinSec = `<section id="tr-sec-itin" class="tkf-sec">
-      <h2>${tourL("일정 및 포함사항", "Itinerary & Inclusions", "行程与费用包含")}</h2>
-      <div class="tr-otabs">${opts.map((o) => `<button type="button" class="tr-otab ${o.id === viewOpt.id ? "on" : ""}" data-o="${escapeHtml(o.id)}"><b>${letter(o)}</b> ${escapeHtml(tourTx(o, "name"))}</button>`).join("")}</div>
-      <div class="tr-itin">
-        <div class="tr-itin-l"><div class="tr-itin-bar"><span>${TR_ICON.clock} ${escapeHtml(tourRangeF(vtt))}</span>${rows.length ? `<button type="button" class="tr-link js-tr-all">${allOpen ? tourL("모두 접기", "Collapse all", "全部收起") : tourL("모두 펼치기", "Expand all", "全部展开")}</button>` : ""}</div>
-          <div class="tr-tlwrap">${tl || `<div class="tkf-empty">${tourL("일정 정보가 없습니다.", "No itinerary.", "暂无行程。")}</div>`}</div></div>
-        <div class="tr-itin-r"><div class="tr-inc-box"><h3>${tourL("포함", "Included", "费用包含")}</h3>${incList(viewOpt.included, "in", S.incMore)}</div>
-          <div class="tr-inc-box"><h3>${tourL("불포함", "Not included", "费用不含")}</h3>${incList(viewOpt.excluded, "ex", S.excMore)}</div></div>
+  const ptOf = (s) => `<span class="pt">${tourStopTimeF(s) ? `<em>${escapeHtml(tourStopTimeF(s))}</em>` : ""}${escapeHtml(nameOf(s))}${tourStopCustomF(s) ? ` <span class="tr-cpick">${escapeHtml(tourL("고객 지정", "You choose", "自选地点"))}</span>` : ""}</span>`;
+  const stopMore = (list, note) => list.map((s) => `${tourTx(s, "detail") || (s.map_url && !tourStopCustomF(s)) ? `<div class="tr-stopd"><b>${escapeHtml(nameOf(s))}</b>${s.map_url && !tourStopCustomF(s) ? ` <a href="${escapeHtml(s.map_url)}" target="_blank" rel="noopener" class="lnk">${tourL("지도 보기", "Open map", "查看地图")}</a>` : ""}${tourTx(s, "detail") ? `<div class="tkf-detail-html js-tr-lbgroup">${tourTx(s, "detail")}</div>` : ""}</div>` : ""}`).join("") + (note ? textHtml(note) : "");
+  const steps = [];
+  if (deps.length) steps.push({ tm: deps[0].time ? `${deps[0].time}~` : "", b: tourL("출발", "Departure", "出发"), pts: deps.map(ptOf).join(""), more: stopMore(deps, tourTx(it, "notice")) });
+  it.programs.forEach((g, i) => {
+    const stay = g.stay_min !== "" && g.stay_min != null ? tourL(`${g.stay_min}분 체류`, `${g.stay_min >= 60 ? `${Math.floor(g.stay_min / 60)} hr${g.stay_min % 60 ? " " + (g.stay_min % 60) + " min" : ""}` : g.stay_min + " min"} stay`, `停留${g.stay_min}分钟`) : "";
+    steps.push({ tm: `${g.time_from || ""}${g.time_to ? "–" + g.time_to : ""}`, b: tourTx(g, "name"), pts: stay ? `<span class="pt">${escapeHtml(stay)}</span>` : "",
+      more: `${tourTx(g, "desc") ? textHtml(tourTx(g, "desc")) : ""}${(g.images || []).length ? `<div class="ths">${g.images.map((m, k) => `<img src="${escapeHtml(m.data_url)}" alt="" loading="lazy" class="js-tr-pimg" data-p="${i}" data-k="${k}">`).join("")}</div>` : ""}` });
+  });
+  if (arrs.length) { const last = arrs[arrs.length - 1]; steps.push({ tm: tourStopCustomF(arrs[0]) || !last.time ? "" : `${arrs[0].time}~`, b: tourL("도착", "Arrival", "抵达"), pts: arrs.map(ptOf).join(""), more: stopMore(arrs, tourTx(it, "arr_notice")), end: true }); }
+  const hasMore = steps.some((s) => s.more);
+  const itOpen = !!S.itiOpen;
+  const incCol = (arr, kind) => { const all = (arr || []).filter((x) => x && (x.en || x.zh)); return `<ul>${all.map((x) => `<li>${kind === "in" ? SR_CHECK : D_CLOSE}<span>${escapeHtml((uiState.lang === "zh" && x.zh) ? x.zh : (x.en || x.zh || ""))}</span></li>`).join("") || "<li>-</li>"}</ul>`; };
+  const itinSec = `<section id="tr-sec-itin" class="st-sec tkd-sec"><h2 class="st-h2">${tourL("일정 · 포함 사항", "Itinerary & inclusions", "行程与费用包含")}</h2>
+      <div class="iti">
+        ${opts.length > 1 ? `<div class="szs" role="group" aria-label="Option" style="--n:${opts.length}">${opts.map((o) => `<button type="button" class="sz js-tr-otab" data-o="${escapeHtml(o.id)}" aria-pressed="${o.id === viewOpt.id}"><span class="k">${escapeHtml(tourL(`옵션 ${letter(o)}`, `Option ${letter(o)}`, `套餐 ${letter(o)}`))}</span><span class="d">${escapeHtml(tourTx(o, "name"))}</span></button>`).join("")}</div>` : ""}
+        <div class="st-box tr-itibox"><div class="iti-h"><b>${escapeHtml(tourRangeF(vtt))}</b>${hasMore ? `<button type="button" class="lnk js-tr-all">${itOpen ? tourL("접기", "Collapse", "收起") : tourL("펼치기", "Expand", "展开")}${D_CHEV_D(16)}</button>` : ""}</div>
+          ${steps.length ? `<ol class="tl${itOpen ? " open" : ""}">${steps.map((s) => `<li><span class="tm">${escapeHtml(s.tm)}</span><span class="dt${s.end ? " end" : ""}"><i></i></span><div class="bd"><b>${escapeHtml(s.b)}</b>${s.pts}${s.more ? `<div class="more">${s.more}</div>` : ""}</div></li>`).join("")}</ol>` : `<div class="tkf-empty">${tourL("일정 정보가 없습니다.", "No itinerary.", "暂无行程。")}</div>`}</div>
+        <div class="st-box incx"><div><h3>${tourL("포함", "Included", "费用包含")}</h3>${incCol(viewOpt.included, "in")}</div><div class="x"><h3>${tourL("불포함", "Not included", "费用不含")}</h3>${incCol(viewOpt.excluded, "ex")}</div></div>
       </div></section>`;
 
-  /* Story · Guide · Policy — 높이 300px 접기/펼치기. Policy = 어드민 탭5와 같은 줄글(자동 문구 + 추가 정책) */
+  /* Story(사진이 길어 접기 · 더 보기) · Guide · Policy(취소 규정 상자 + 추가 정책) */
   const fx = tourFcPartsF(p.free_cancel);
-  const polAuto = `<ul class="tr-pol">
-      ${fx ? `<li>${escapeHtml(tourL(`고객 변심: 이용일 ${fx.d}일 전 ${fx.hh}:00까지 전액 환불, 이후 환불 불가`, `Change of mind: full refund until ${fx.hh}:00, ${fx.d} day${fx.d > 1 ? "s" : ""} before the tour date. No refund after that.`, `个人原因：出行日前${fx.d}天${fx.hh}:00前全额退款，之后不予退款。`))}</li>` : ""}
-      <li>${escapeHtml(tourL("당사 사유 취소(운영 불가·기상 등): 시점과 무관하게 전액 환불", "Cancelled by us (operational reasons, weather, etc.): full refund regardless of timing.", "因运营原因取消（无法运营、天气等）：无论何时均全额退款。"))}</li></ul>`;
-  const fold = (key, html) => `<div class="tr-fold ${S.fold[key] ? "open" : ""}" data-fold="${key}"><div class="tr-fold-in">${html}</div><div class="tr-fold-fade"></div></div><button type="button" class="tr-more js-tr-fold" data-fold="${key}" hidden>${S.fold[key] ? tourL("접기", "Show less", "收起") : tourL("더보기", "Show more", "展开")}</button>`;
   const story = tourTx(p.content, "story"), guide = tourTx(p.content, "guide"), pol = tourTx(p.content, "policy");
+  const polBox = `<div class="rm-callout tk-cx"><b>${SR_CHECK}${tourL("취소 규정", "Cancellation policy", "取消政策")}</b>
+      ${fx ? `<span>${escapeHtml(tourL(`고객 변심: 이용일 ${fx.d}일 전 ${fx.hh}:00까지 전액 환불, 이후 환불 불가`, `Change of mind: full refund until ${fx.hh}:00, ${fx.d} day${fx.d > 1 ? "s" : ""} before the tour date. No refund after that.`, `个人原因：出行日前${fx.d}天${fx.hh}:00前全额退款，之后不予退款。`))}</span>` : ""}
+      <span>${escapeHtml(tourL("당사 사유 취소(운영 불가·기상 등): 시점과 무관하게 전액 환불", "Cancelled by us (operational reasons, weather, etc.): full refund regardless of timing.", "因运营原因取消（无法运营、天气等）：无论何时均全额退款。"))}</span></div>`;
   const rest = `
-      <section id="tr-sec-story" class="tkf-sec"><h2>Story</h2>${fold("story", `<div class="tkf-detail-html">${story || `<div class="tkf-empty">-</div>`}</div>`)}</section>
-      <section id="tr-sec-guide" class="tkf-sec"><h2>Guide</h2>${fold("guide", `<div class="tkf-detail-html">${guide || `<div class="tkf-empty">-</div>`}</div>`)}</section>
-      <section id="tr-sec-policy" class="tkf-sec"><h2>Policy</h2>${fold("policy", `${polAuto}<div class="tkf-detail-html">${pol || ""}</div>`)}</section>`;
+      <section id="tr-sec-story" class="st-sec tkd-sec"><h2 class="st-h2">Story</h2><div class="st-box tr-story${S.fold.story ? " open" : ""}"><div class="sfold tkf-detail-html">${story || `<div class="tkf-empty">-</div>`}</div><button type="button" class="st-more js-tr-fold" data-fold="story" hidden>${escapeHtml(S.fold.story ? tourL("접기", "Show less", "收起") : tourL("더 보기", "Show more", "展开"))}${D_CHEV_D(16)}</button></div></section>
+      <section id="tr-sec-guide" class="st-sec tkd-sec"><h2 class="st-h2">Guide</h2><div class="st-box tk-rich tkf-detail-html tr-rich">${guide || `<div class="tkf-empty">-</div>`}</div></section>
+      <section id="tr-sec-policy" class="st-sec tkd-sec"><h2 class="st-h2">Policy</h2><div class="st-box tk-rich tr-rich">${polBox}${pol ? `<div class="tkf-detail-html">${pol}</div>` : ""}</div></section>`;
 
-  const secs = [["overview", "Overview"], ["options", tourL("투어", "Tours", "行程")], ["itin", tourL("일정 및 포함사항", "Itinerary & Inclusions", "行程与包含")], ["story", "Story"], ["guide", "Guide"], ["policy", "Policy"]];
+  const secs = [["overview", "Overview"], ["options", tourL("투어", "Tours", "行程")], ["itin", tourL("일정", "Itinerary", "行程安排")], ["story", "Story"], ["guide", "Guide"], ["policy", "Policy"]];
   app.innerHTML = `<div class="stx trx">${hero}
     <nav class="st-tabs tr-nav" id="stTabs" aria-label="Sections"><div class="st-w st-tabs-in">${secs.map(([k, l], i) => `<button type="button" class="st-tab place-nav-btn ${i === 0 ? "active" : ""}" data-sec="${k}">${escapeHtml(l)}</button>`).join("")}</div></nav>
-    <div class="st-w"><div class="tr-layout"><div class="tr-main">${overview}${optBox}${itinSec}${rest}</div>${aside}</div></div></div>`;
+    <div class="st-w tk-layout"><div class="tk-main">${overview}${optBox}${itinSec}${rest}</div>${aside}</div></div>
+    <div class="tkc-barw tr-barw">${sheet}${bar}</div>`;
   document.body.classList.add("st-page");
+  document.documentElement.style.overflow = shOpen ? "hidden" : "";
   app.querySelectorAll(".js-tr-ph").forEach((b) => b.addEventListener("click", () => trLightbox(slides, Number(b.dataset.i) || 0)));
   { const g = app.querySelector("#stGal"), gc = app.querySelector("#stGcnt"); g?.addEventListener("scroll", () => { if (gc) gc.textContent = `${Math.round(g.scrollLeft / Math.max(1, g.clientWidth)) + 1} / ${nImgT}`; }, { passive: true }); }
 
-  /* 접힘 판정 — 내용이 300px 이하면 접지 않고 버튼 숨김. 이미지 로드 후 다시 판정 */
-  const measure = () => app.querySelectorAll(".tr-fold").forEach((f) => { const inner = f.querySelector(".tr-fold-in"); const long = inner.scrollHeight > TR_FOLD_H + 10; f.classList.toggle("short", !long); const b = app.querySelector(`.js-tr-fold[data-fold="${f.dataset.fold}"]`); if (b) b.hidden = !long; });
-  measure(); app.querySelectorAll(".tr-fold img").forEach((im) => { if (!im.complete) im.addEventListener("load", measure, { once: true }); });
+  /* 소개 3줄 이하면 [더 보기] 숨김 · Story 접힘 높이보다 짧으면 버튼 숨김(사진 로드 후 다시 판정) */
+  const ovb = app.querySelector(".trx .st-desc.clamp .st-dbody"); if (ovb && ovb.scrollHeight <= ovb.clientHeight + 2) { app.querySelector(".js-tr-ovmore")?.remove(); app.querySelector(".trx .st-desc")?.classList.remove("clamp"); }
+  const measure = () => { const box = app.querySelector(".tr-story"); if (!box) return; const f = box.querySelector(".sfold"); box.classList.remove("short"); const long = box.classList.contains("open") || f.scrollHeight > f.clientHeight + 10; box.classList.toggle("short", !long); const b = box.querySelector(".js-tr-fold"); if (b) b.hidden = !long; };
+  measure(); app.querySelectorAll(".tr-story img").forEach((im) => { if (!im.complete) im.addEventListener("load", measure, { once: true }); });
   trScrollSpy();
-  if (S.scrollOpt) { S.scrollOpt = false; requestAnimationFrame(() => document.getElementById("tr-sec-options")?.scrollIntoView({ block: "start" })); } // 검색 카드에서 진입(PO)
+  /* 단계 자동 이동 (PO 12-03) — 단계마다 처음 1회만. 검색 카드 진입 = 날짜·옵션 가능 ③ / 옵션 마감 ② / 전부 마감 ① */
+  const M = S.moved || (S.moved = {});
+  const stepGo = (n, smooth) => requestAnimationFrame(() => document.getElementById("tr-step-" + n)?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }));
+  if (S.scrollOpt) { S.scrollOpt = false; if (noteAt >= 2) M.d = true; if (noteAt === 3) M.o = true; stepGo(noteAt, false); }
+  else if (S.goStep) { const n = S.goStep; S.goStep = 0; stepGo(n, true); }
+  if (!window.__trCalBp) { window.__trCalBp = true; let bp = window.innerWidth >= 768; window.addEventListener("resize", () => { const nb = window.innerWidth >= 768; if (nb !== bp) { bp = nb; if (document.querySelector(".trx .tcal") && uiState.tour) { const a = document.getElementById("app"); const y = window.scrollY; renderTourDetail(a, uiState.tour.pid); window.scrollTo(0, y); } } }); } // 1달 ↔ 2달
 
   /* 이벤트 */
   const go = (sec) => document.getElementById("tr-sec-" + sec)?.scrollIntoView({ behavior: "smooth", block: "start" });
   app.querySelectorAll(".place-nav-btn[data-sec]").forEach((b) => b.addEventListener("click", () => go(b.dataset.sec)));
-  app.querySelectorAll(".js-tr-hero").forEach((b) => b.addEventListener("click", () => {
-    S.heroIdx = (S.heroIdx + Number(b.dataset.d) + slides.length) % slides.length; // 무한 반복
-    const im = app.querySelector(".js-tr-heroimg"); if (im) im.src = slides[S.heroIdx];
-    app.querySelectorAll(".tr-hero2-dots span").forEach((dt, k) => dt.classList.toggle("on", k === S.heroIdx));
-  }));
-  app.querySelector(".js-tr-heroimg")?.addEventListener("click", () => trLightbox(slides, S.heroIdx));
   app.querySelectorAll(".js-tr-pimg").forEach((im) => im.addEventListener("click", () => { const g = it.programs[Number(im.dataset.p)]; trLightbox((g.images || []).map((m) => m.data_url), Number(im.dataset.k)); }));
   app.querySelectorAll(".js-tr-lbgroup").forEach((box) => { const urls = [...box.querySelectorAll("img")].map((x) => x.getAttribute("src")); box.querySelectorAll("img").forEach((x, k) => { x.style.cursor = "zoom-in"; x.addEventListener("click", () => trLightbox(urls, k)); }); });
   app.querySelector(".js-tr-ovmore")?.addEventListener("click", () => { S.ovMore = !S.ovMore; rerender(); });
   app.querySelectorAll(".js-tr-fold").forEach((b) => b.addEventListener("click", () => { S.fold[b.dataset.fold] = !S.fold[b.dataset.fold]; rerender(); }));
   app.querySelectorAll(".js-tr-mon").forEach((b) => b.addEventListener("click", () => { S.month = addM(S.month, Number(b.dataset.m)); rerender(); }));
-  app.querySelectorAll(".tr-cal-d[data-d]").forEach((b) => b.addEventListener("click", () => {
+  app.querySelectorAll(".tcal .day[data-d]").forEach((b) => b.addEventListener("click", () => {
     const ds = b.dataset.d; S.notice = "";
     if (S.optId) { const o = optById(S.optId); const s = o && tourDayStateF(p, o, ds, ctx); if (!s || !s.ok) { S.notice = tourL("선택한 옵션은 이 날짜에 예약할 수 없어 옵션과 수량을 초기화했습니다.", "The selected option is not available on this date, so the option and quantity were reset.", "所选套餐在该日期不可预订，已重置套餐和数量。"); S.optId = ""; S.qty = {}; } else S.qty = {}; }
-    S.date = ds; rerender();
+    S.date = ds;
+    if (!M.d) { M.d = true; if (S.optId) { M.o = true; S.goStep = 3; } else S.goStep = 2; } // 처음 고른 날짜 → ② (옵션이 남아 있으면 ③)
+    rerender();
   }));
-  app.querySelectorAll(".tr-chip[data-o]").forEach((b) => b.addEventListener("click", () => { if (b.disabled) return; S.notice = ""; if (S.optId !== b.dataset.o) S.qty = {}; S.optId = b.dataset.o; S.viewOpt = b.dataset.o; rerender(); }));
+  app.querySelectorAll(".topt[data-o]").forEach((b) => b.addEventListener("click", () => { if (b.disabled) return; S.notice = ""; if (S.optId !== b.dataset.o) { S.qty = {}; if (!M.o) { M.o = true; S.goStep = 3; } } S.optId = b.dataset.o; S.viewOpt = b.dataset.o; rerender(); }));
   app.querySelectorAll(".js-tr-q").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.q; S.qty[k] = Math.max(0, (S.qty[k] || 0) + Number(b.dataset.d)); rerender(); }));
-  app.querySelector(".js-tr-reset")?.addEventListener("click", () => { Object.assign(S, { date: "", optId: "", qty: {}, notice: "", month: "" }); rerender(); });
-  app.querySelector(".js-tr-goopt")?.addEventListener("click", () => go("options"));
-  app.querySelectorAll(".tr-otab").forEach((b) => b.addEventListener("click", () => { S.viewOpt = b.dataset.o; S.incMore = false; S.excMore = false; rerender(); }));
-  app.querySelectorAll(".js-tr-row").forEach((b) => b.addEventListener("click", () => { S.open[b.dataset.k] = !S.open[b.dataset.k]; rerender(); }));
-  app.querySelector(".js-tr-all")?.addEventListener("click", () => { rows.forEach((r) => { S.open[`${viewOpt.id}|${r.k}`] = !allOpen; }); rerender(); });
-  app.querySelectorAll(".js-tr-incmore").forEach((b) => b.addEventListener("click", () => { if (b.dataset.k === "in") S.incMore = !S.incMore; else S.excMore = !S.excMore; rerender(); }));
+  app.querySelectorAll(".js-tr-rm").forEach((b) => b.addEventListener("click", () => { S.qty[b.dataset.q] = 0; rerender(); }));
+  app.querySelector(".js-tr-reset")?.addEventListener("click", () => { Object.assign(S, { date: "", optId: "", qty: {}, notice: "", month: "", moved: {} }); uiState.trSheet = false; rerender(); });
+  app.querySelectorAll(".js-tr-goopt").forEach((b) => b.addEventListener("click", () => go("options")));
+  app.querySelectorAll(".js-tr-sheet").forEach((b) => b.addEventListener("click", () => { uiState.trSheet = !uiState.trSheet; rerender(); }));
+  app.querySelectorAll(".js-tr-sheetx").forEach((b) => b.addEventListener("click", () => { uiState.trSheet = false; rerender(); }));
+  app.querySelectorAll(".js-tr-otab").forEach((b) => b.addEventListener("click", () => { S.viewOpt = b.dataset.o; rerender(); }));
+  app.querySelector(".js-tr-all")?.addEventListener("click", () => { S.itiOpen = !S.itiOpen; rerender(); });
   app.querySelectorAll(".js-tr-book").forEach((b) => b.addEventListener("click", () => {
-    if (!selOpt || !S.date || !cnt) return;
+    if (!selOpt || !S.date || !cnt) { go("options"); return; }
+    uiState.trSheet = false; document.documentElement.style.overflow = "";
     uiState.tourBooking = { product_id: p.id, option_id: selOpt.id, date: S.date, qty: lines.map((l) => ({ qty_type: l.q.id, name: tourTx(l.q, "name"), count: l.n, sell_price: l.sell })), total };
     if (!requireLogin("#/tour/booking")) return; // 회원 전용(§9.2)
     location.hash = "#/tour/booking";
@@ -5992,10 +6023,10 @@ function renderTourBooking(app) {
     <div class="bk-grid">
       <div class="bk-main">
         <h2 class="bk-title">${tourL("예약 정보 입력", "Booking details", "填写预订信息")}</h2>
-        <div class="bk-note">${tourL("예약자는 연락 대상입니다(최대 5명). 참가 인원은 선택하신 수량으로 정해집니다. 안내 메일은 예약자 전원에게 발송됩니다.", "Bookers are contact persons (up to 5). The number of participants is the quantity you selected. Notices are emailed to all bookers.")}</div>
-        <h3 class="trb-h">${tourL("예약자 정보", "Booker information", "预订人信息")}</h3>
+        <div class="bk-note">${tourL("예약자는 연락 대상입니다(최대 5명). 참가 인원은 선택하신 수량으로 정해집니다. 안내 메일은 예약자 전원에게 발송됩니다.", "Travellers are contact persons (up to 5). The number of participants is the quantity you selected. Notices are emailed to all travellers.")}</div>
+        <h3 class="trb-h">${tourL("예약자 정보", "Traveller information", "预订人信息")}</h3>
         ${f.bookers.map(bookerCard).join("")}
-        ${f.bookers.length < TOUR_BOOKER_MAX ? `<button type="button" class="trb-add js-trb-add">+ ${tourL("예약자 추가", "Add booker", "添加预订人")} <span class="tr-hint">(${f.bookers.length}/${TOUR_BOOKER_MAX})</span></button>` : `<div class="tr-hint" style="margin:6px 0">${tourL("예약자는 최대 5명까지 등록할 수 있습니다.", "Up to 5 bookers.")}</div>`}
+        ${f.bookers.length < TOUR_BOOKER_MAX ? `<button type="button" class="trb-add js-trb-add">+ ${tourL("예약자 추가", "Add traveller", "添加预订人")} <span class="tr-hint">(${f.bookers.length}/${TOUR_BOOKER_MAX})</span></button>` : `<div class="tr-hint" style="margin:6px 0">${tourL("예약자는 최대 5명까지 등록할 수 있습니다.", "Up to 5 travellers.")}</div>`}
         <h3 class="trb-h">${tourL("출발 정보", "Departure", "出发信息")}</h3>
         ${onlyCustom ? "" : `<label class="bk-label">${tourL("픽업 / 미팅 지점", "Pickup / meeting point", "上车/集合地点")}${REQ}</label>
         <select class="bk-input bk-select js-trf${E.pickup ? " bk-invalid" : ""}" data-k="pickup_id" data-rr="1"><option value="">${tourL("선택하세요", "Select", "请选择")}</option>${deps.map((s) => `<option value="${escapeHtml(s.id)}" ${f.pickup_id === s.id ? "selected" : ""}>${escapeHtml(tourStopTimeF(s))} · ${escapeHtml(tourTx(s, "name"))}</option>`).join("")}</select>${err("pickup")}`}
@@ -6011,7 +6042,7 @@ function renderTourBooking(app) {
         <label class="bk-agree trb-all"><input type="checkbox" class="js-tra-all" ${agreeAll ? "checked" : ""}> <strong>${tourL("모두 동의합니다", "I agree to all", "全部同意")}</strong></label>
         ${[["privacy", tourL("[필수] 개인정보의 수집 및 이용에 동의합니다", "[Required] Collection and use of personal information")], ["transfer", tourL("[필수] 개인정보의 제3자 제공 및 국외이전에 동의합니다", "[Required] Provision to third parties and overseas transfer")], ["marketing", tourL("[선택] 마케팅 목적의 개인정보 수집 및 이용에 동의합니다", "[Optional] Use of personal information for marketing")]]
           .map(([k, t]) => `<div class="trb-agree-row"><label class="bk-agree${E["agree." + k] ? " bk-invalid" : ""}" style="margin:8px 0 0"><input type="checkbox" class="js-tra" data-k="${k}" ${f.agree[k] ? "checked" : ""}> <span>${escapeHtml(t)}</span></label><button type="button" class="tr-link js-tra-view" data-t="${escapeHtml(t)}">${tourL("보기", "View", "查看")}</button></div>`).join("")}
-        <div class="trb-notice">${escapeHtml(tourL(`정보를 정확하게 입력해 주세요. 예약자 정보 · 출발지${tourArrCustomF(c.o) ? " · 도착지" : ""} · 선호 언어 · 요청사항은 ${fcLine ? fcLine.replace(" 무료 취소", "") : "무료취소 마감"}까지 마이페이지에서 수정할 수 있습니다.`, `Please check your details. You can edit bookers, pickup point, language and requests in My Page until the free-cancellation deadline.`))}</div>
+        <div class="trb-notice">${escapeHtml(tourL(`정보를 정확하게 입력해 주세요. 예약자 정보 · 출발지${tourArrCustomF(c.o) ? " · 도착지" : ""} · 선호 언어 · 요청사항은 ${fcLine ? fcLine.replace(" 무료 취소", "") : "무료취소 마감"}까지 마이페이지에서 수정할 수 있습니다.`, `Please check your details. You can edit travellers, pickup point, language and requests in My Page until the free-cancellation deadline.`))}</div>
         <p class="bk-err" id="trb_err" style="${Object.keys(E).length ? "" : "display:none"}">${escapeHtml(tourL("빨간색으로 표시된 칸을 확인해 주세요.", "Please check the fields marked in red.", "请检查标红的项目。"))}</p>
         <button type="button" class="d-btn-primary btn-m bk-btn js-trb-next">${tourL("결제하기", "Continue to payment", "下一步：付款")}</button>
         <div class="bk-links"><a href="#/tour/p/${encodeURIComponent(b.product_id)}">${BK_IC.back} ${tourL("상세로 돌아가기", "Back to tour", "返回详情")}</a></div>
@@ -6137,7 +6168,7 @@ function renderTourDone(app) {
       <h2>${tourL("예약이 확정되었습니다", "Your booking is confirmed", "预订已确认")}</h2>
       <span class="bk-badge ok">${tourL("예약 확정", "Confirmed", "已确认")}</span>
       <div class="bk-done-code"><span>${tourL("예약번호", "Booking No.", "预订号")}</span><strong>${escapeHtml(o.id)}</strong></div>
-      <p class="bk-done-note">${escapeHtml(tourL(`예약 확정 메일을 예약자 ${o.bookers.length}명에게 발송했습니다.`, `A confirmation email was sent to ${o.bookers.length} booker(s).`, `确认邮件已发送给 ${o.bookers.length} 位预订人。`))}</p>
+      <p class="bk-done-note">${escapeHtml(tourL(`예약 확정 메일을 예약자 ${o.bookers.length}명에게 발송했습니다.`, `A confirmation email was sent to ${o.bookers.length} traveller(s).`, `确认邮件已发送给 ${o.bookers.length} 位预订人。`))}</p>
     </div>
     <dl class="bk-sum-dl bk-done-dl">
       ${row(tourL("투어", "Tour", "行程"), `${escapeHtml(p ? tourTx(p, "name") : "")}<br><span class="sub">${escapeHtml(op ? tourTx(op, "name") : "")}</span>`)}
@@ -6146,7 +6177,7 @@ function renderTourDone(app) {
       ${o.dropoff_custom ? row(tourL("도착지", "Drop-off", "下车地点"), `${escapeHtml(tourDropoffTextF(o, pick))}<br><span class="sub">${escapeHtml(tourL("고객 지정 장소", "Your chosen location", "您指定的地点"))}</span>`) : ""}
       ${row(tourL("인원", "Guests", "人数"), o.qty.map((q) => `${escapeHtml(qn(q.qty_type))} × ${q.count}`).join("<br>"))}
       ${row(tourL("선호 언어", "Language", "语言"), escapeHtml(tl3(TOUR_LABELS_F.lang[o.lang]) || o.lang))}
-      ${row(tourL("예약자", "Bookers", "预订人"), o.bookers.map((g) => escapeHtml(`${g.first_name} ${g.last_name}`)).join("<br>"))}
+      ${row(tourL("예약자", "Travellers", "预订人"), o.bookers.map((g) => escapeHtml(`${g.first_name} ${g.last_name}`)).join("<br>"))}
       ${row(tourL("결제 금액", "Paid", "已付"), `<strong>${formatWon(o.total)}</strong>`)}
     </dl>
     <div class="bk-done-actions">
@@ -6164,7 +6195,7 @@ function tourBookerCardF(g, i, E) {
   const ccOpts = (v) => PHONE_CCS.map((x) => `<option value="${escapeHtml(x)}" ${v === x ? "selected" : ""}>${escapeHtml(x)}</option>`).join("");
   const m = TOUR_MESSENGERS.find((x) => x.code === g.messenger);
   return `<div class="trb-card">
-      <div class="trb-card-h"><strong>${tourL(`예약자 ${i + 1}`, `Booker ${i + 1}`, `预订人 ${i + 1}`)}</strong>${i === 0 ? `<span class="trb-rep">${tourL("대표 · 회원 정보", "Main contact · from your account", "主要联系人")}</span>` : `<button type="button" class="tr-link js-trb-del" data-i="${i}">${tourL("삭제", "Remove", "删除")}</button>`}</div>
+      <div class="trb-card-h"><strong>${tourL(`예약자 ${i + 1}`, `Traveller ${i + 1}`, `预订人 ${i + 1}`)}</strong>${i === 0 ? `<span class="trb-rep">${tourL("대표 · 회원 정보", "Main contact · from your account", "主要联系人")}</span>` : `<button type="button" class="tr-link js-trb-del" data-i="${i}">${tourL("삭제", "Remove", "删除")}</button>`}</div>
       <div class="bk-row2">
         <div><label class="bk-label">${tourL("영문 이름 (First)", "First name", "名（英文）")}${REQ}</label><input class="bk-input js-trb${E[`b${i}.firstName`] ? " bk-invalid" : ""}" data-i="${i}" data-k="firstName" value="${escapeHtml(g.firstName)}" placeholder="GILDONG">${err(`b${i}.firstName`)}</div>
         <div><label class="bk-label">${tourL("영문 성 (Last)", "Last name", "姓（英文）")}${REQ}</label><input class="bk-input js-trb${E[`b${i}.lastName`] ? " bk-invalid" : ""}" data-i="${i}" data-k="lastName" value="${escapeHtml(g.lastName)}" placeholder="HONG">${err(`b${i}.lastName`)}</div>
@@ -6175,7 +6206,7 @@ function tourBookerCardF(g, i, E) {
       </div>
       <label class="bk-label">${tourL("연락처", "Phone", "电话")}${REQ}</label>
       <div class="bk-phone"><select class="bk-input bk-select bk-cc js-trb" data-i="${i}" data-k="phoneCc">${ccOpts(g.phoneCc)}</select><input class="bk-input js-trb${E[`b${i}.phone`] ? " bk-invalid" : ""}" data-i="${i}" data-k="phone" value="${escapeHtml(g.phone)}" inputmode="tel" placeholder="1012345678"></div>${err(`b${i}.phone`)}
-      <div class="bk-row2">
+      <div class="bk-row2 trb-msgrow">
         <div><label class="bk-label">${tourL("메신저 앱", "Messenger app", "即时通讯")}</label><select class="bk-input bk-select js-trb" data-i="${i}" data-k="messenger" data-rr="1"><option value="">${tourL("선택 안 함", "None", "不选择")}</option>${TOUR_MESSENGERS.map((x) => `<option value="${x.code}" ${g.messenger === x.code ? "selected" : ""}>${x.label}</option>`).join("")}</select></div>
         <div>${m ? `<label class="bk-label">${m.kind === "phone" ? tourL(`${m.label} 전화번호`, `${m.label} phone number`) : tourL(`${m.label} 아이디`, `${m.label} ID`)}${REQ}</label><input class="bk-input js-trb${E[`b${i}.messengerId`] ? " bk-invalid" : ""}" data-i="${i}" data-k="messengerId" value="${escapeHtml(g.messengerId)}" placeholder="${m.kind === "phone" ? "+82 1012345678" : "my_id"}">${err(`b${i}.messengerId`)}` : ""}</div>
       </div>
@@ -6228,25 +6259,56 @@ function tourCanSelfF(o, p) {
 function tourHeadsF(o) { return (o.qty || []).reduce((s, q) => s + (Number(q.count) || 0), 0); }
 /** 일정표 보기(모달) — 예약한 옵션의 일정(모두 펼침) + 포함/불포함 */
 function openTourItinModalF(o) {
-  const { p, op } = tourOrderCtxF(o); if (!op) return;
-  const it = op.itin; const nm = (s) => tourTx(s, "name");
-  const stops = (list, lbl, cls) => list.length ? `<div class="trm-row ${cls}"><div class="trm-time">${tourStopCustomF(list[0]) && cls === "arr" ? "" : escapeHtml(list.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)))[0].time) + "~"}</div><div class="trm-b"><div class="trm-t">${lbl}</div>${list.slice().sort((a, b) => String(a.time).localeCompare(String(b.time))).map((s) => `<div class="tr-stop"><div class="tr-stop-h"><strong>${escapeHtml(tourStopTimeF(s))}</strong> ${escapeHtml(nm(s))}${s.id === o.pickup_id ? ` <span class="trm-mine">${tourL("내 출발지", "Your pickup", "您的出发点")}</span>` : ""}${tourStopCustomF(s) && s.id === o.pickup_id ? `<div class="trm-cpick">${tourPickupHtmlF(o, s)}</div>` : ""}${tourStopCustomF(s) && cls === "arr" && o.dropoff_custom ? ` <span class="trm-mine">${tourL("내 도착지", "Your drop-off", "您的下车点")}</span><div class="trm-cpick">${escapeHtml(tourDropoffTextF(o, op.itin.departures.find((d) => d.id === o.pickup_id)))}</div>` : ""}${s.map_url && !tourStopCustomF(s) ? ` <a href="${escapeHtml(s.map_url)}" target="_blank" rel="noopener" class="tr-link">${tourL("지도 보기", "Open map", "查看地图")} ↗</a>` : ""}</div>${tourTx(s, "detail") ? `<div class="tkf-detail-html tr-stop-d">${tourTx(s, "detail")}</div>` : ""}</div>`).join("")}</div></div>` : "";
-  const progs = it.programs.map((g) => `<div class="trm-row prg"><div class="trm-time">${escapeHtml(g.time_from || "")}${g.time_to ? "–" + escapeHtml(g.time_to) : ""}</div><div class="trm-b"><div class="trm-t">${escapeHtml(tourTx(g, "name"))}</div>${g.stay_min !== "" && g.stay_min != null ? `<div class="tr-stay">${TR_ICON.clock} ${escapeHtml(tourL(`${g.stay_min}분 체류`, `${g.stay_min} min stay`, `停留${g.stay_min}分钟`))}</div>` : ""}${tourTx(g, "desc") ? `<div class="tr-desc">${escapeHtml(tourTx(g, "desc"))}</div>` : ""}${(g.images || []).length ? `<div class="tr-imgs">${g.images.map((m, k) => `<img src="${escapeHtml(m.data_url)}" alt="" class="js-trm-img" data-g="${escapeHtml(g.id)}" data-k="${k}">`).join("")}</div>` : ""}</div></div>`).join("");
-  const inc = (arr, kind) => `<ul class="tr-inc ${kind}">${(arr || []).filter((x) => x && (x.en || x.zh)).map((x) => `<li>${kind === "in" ? TR_ICON.check : TR_ICON.x}<span>${escapeHtml((uiState.lang === "zh" && x.zh) ? x.zh : (x.en || x.zh))}</span></li>`).join("") || `<li class="tr-hint">-</li>`}</ul>`;
-  const t = tourTimesF(op);
-  const el = document.createElement("div"); el.className = "my-modal-back";
-  el.innerHTML = `<div class="my-modal trm-modal">
-      <div class="trm-head"><div><h3 style="margin:0">${tourL("일정표", "Itinerary", "行程")}</h3><div class="tr-hint">${escapeHtml(tourTx(op, "name"))} · ${escapeHtml(o.date)} · ${escapeHtml(tourRangeF(t))}</div></div><button type="button" class="tr-lb-x js-trm-x" style="position:static;color:#333">✕</button></div>
-      <div class="trm-body">${stops(it.departures, tourL("출발", "Departure", "出发"), "dep")}${tourTx(it, "notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "notice"))}</div>` : ""}${progs}${stops(it.arrivals, tourL("도착", "Arrival", "抵达"), "arr")}
-        ${tourTx(it, "arr_notice") ? `<div class="tr-note">${escapeHtml(tourTx(it, "arr_notice"))}</div>` : ""}
-        <div class="trm-inc"><div><h4>${tourL("포함", "Included", "费用包含")}</h4>${inc(op.included, "in")}</div><div><h4>${tourL("불포함", "Not included", "费用不含")}</h4>${inc(op.excluded, "ex")}</div></div></div>
-    </div>`;
-  const close = () => el.remove();
-  el.addEventListener("click", (e) => { if (e.target === el) close(); });
-  el.querySelector(".js-trm-x").addEventListener("click", close);
-  el.querySelectorAll(".js-trm-img").forEach((im) => im.addEventListener("click", () => { const g = it.programs.find((x) => x.id === im.dataset.g); trLightbox((g.images || []).map((m) => m.data_url), Number(im.dataset.k)); }));
-  el.querySelectorAll(".tr-stop-d").forEach((box) => { const urls = [...box.querySelectorAll("img")].map((x) => x.getAttribute("src")); box.querySelectorAll("img").forEach((x, k) => { x.style.cursor = "zoom-in"; x.addEventListener("click", () => trLightbox(urls, k)); }); });
-  document.body.appendChild(el);
+  const { op } = tourOrderCtxF(o); if (!op) return;
+  const it = op.itin; const nm = (x) => tourTx(x, "name"); const t = tourTimesF(op);
+  const sortT = (l) => l.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const deps = sortT(it.departures), arrs = sortT(it.arrivals);
+  const myDep = deps.find((x) => x.id === o.pickup_id);
+  const stopHtml = (x, kind) => {
+    const mine = kind === "dep" ? x.id === o.pickup_id : (tourStopCustomF(x) && !!o.dropoff_custom);
+    const head = `<p><b>${escapeHtml(tourStopTimeF(x))}</b> ${escapeHtml(nm(x))}${mine ? ` <span class="mbit-mine">${kind === "dep" ? tourL("내 출발지", "Your pickup", "您的出发点") : tourL("내 도착지", "Your drop-off", "您的下车点")}</span>` : ""}${x.map_url && !tourStopCustomF(x) ? ` <a class="mbit-lk" href="${escapeHtml(x.map_url)}" target="_blank" rel="noopener">${tourL("지도", "Map", "地图")} ↗</a>` : ""}</p>`;
+    const cust = mine && tourStopCustomF(x) ? `<p class="mbit-cust">${kind === "dep" ? tourPickupHtmlF(o, x) : escapeHtml(tourDropoffTextF(o, myDep))}</p>` : "";
+    return head + cust + (tourTx(x, "detail") ? `<div class="tkf-detail-html mbit-stopd">${tourTx(x, "detail")}</div>` : "");
+  };
+  const steps = [];
+  if (deps.length) steps.push({ tm: deps[0].time ? `${deps[0].time}~` : "", h: tourL("출발", "Departure", "出发"), d: deps.map((x) => stopHtml(x, "dep")).join("") + (tourTx(it, "notice") ? `<p>${escapeHtml(tourTx(it, "notice"))}</p>` : "") });
+  it.programs.forEach((g, i) => {
+    const stay = g.stay_min !== "" && g.stay_min != null ? tourL(`${g.stay_min}분 체류`, `${g.stay_min >= 60 ? `${Math.floor(g.stay_min / 60)} hr${g.stay_min % 60 ? " " + (g.stay_min % 60) + " min" : ""}` : g.stay_min + " min"} stay`, `停留${g.stay_min}分钟`) : "";
+    steps.push({ tm: `${g.time_from || ""}${g.time_to ? "–" + g.time_to : ""}`, h: tourTx(g, "name"),
+      d: `${stay ? `<p>${escapeHtml(stay)}</p>` : ""}${tourTx(g, "desc") ? `<p>${escapeHtml(tourTx(g, "desc"))}</p>` : ""}${(g.images || []).length ? `<div class="mbit-ths">${g.images.map((m, k) => `<img src="${escapeHtml(m.data_url)}" alt="" loading="lazy" class="js-mbit-img" data-g="${i}" data-k="${k}">`).join("")}</div>` : ""}` });
+  });
+  if (arrs.length) steps.push({ tm: tourStopCustomF(arrs[0]) || !arrs[0].time ? "" : `${arrs[0].time}~`, h: tourL("도착", "Arrival", "抵达"), d: arrs.map((x) => stopHtml(x, "arr")).join("") + (tourTx(it, "arr_notice") ? `<p>${escapeHtml(tourTx(it, "arr_notice"))}</p>` : "") });
+  const incL = (op.included || []).filter((x) => x && (x.en || x.zh)), excL = (op.excluded || []).filter((x) => x && (x.en || x.zh));
+  const tx = (x) => (uiState.lang === "zh" && x.zh) ? x.zh : (x.en || x.zh || "");
+  const XI = `<svg class="mbit-xi" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9m0-9l-9 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  const CHD = `<svg class="mbit-chd" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.9165L10 12.9165L15 7.9165" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  let all = false, excAll = false; const LIM = 3;
+  const wrap = document.createElement("div"); wrap.className = "mbbc-back"; document.body.appendChild(wrap);
+  document.documentElement.style.overflow = "hidden";
+  const onKey = (e) => { if (e.key === "Escape" && !document.getElementById("trLb")) close(); };
+  function close() { wrap.remove(); document.documentElement.style.overflow = ""; document.removeEventListener("keydown", onKey); }
+  const paint = () => {
+    const keep = wrap.querySelector(".mbit-b")?.scrollTop || 0;
+    const opened = new Set([...wrap.querySelectorAll(".mbit-stp.open")].map((x) => x.dataset.i));
+    wrap.innerHTML = `<div class="mbbc mbit" role="dialog" aria-modal="true" aria-label="Itinerary and inclusions"><div class="mbbc-grab"></div>
+      <div class="mbbc-h"><h2>${tourL("일정 · 포함 사항", "Itinerary & Inclusions", "行程与费用包含")}</h2><button type="button" class="mbbc-x" aria-label="Close">${D_CLOSE}</button></div>
+      <div class="mbit-b">
+        <section class="mbit-tl"><div class="mbit-h"><span>${MB_FI("fillgray_calendar")}<b>${escapeHtml(mbDateF(o.date, true))} · ${escapeHtml(tourRangeF(t))}</b></span>${steps.some((x) => x.d) ? `<button type="button" class="mbit-lk js-mbit-all">${all ? tourL("접기", "Collapse", "收起") : tourL("펼치기", "Expand", "展开")}</button>` : ""}</div>
+          <ol class="mbit-steps">${steps.map((x, i) => `<li class="mbit-stp${i === steps.length - 1 ? " last" : ""}${all || opened.has(String(i)) ? " open" : ""}" data-i="${i}"><button type="button" class="mbit-sh" aria-expanded="${all || opened.has(String(i))}"><i class="mbit-dot"></i><span class="mbit-tm">${escapeHtml(x.tm)}</span><b>${escapeHtml(x.h)}</b>${x.d ? CHD : "<span></span>"}</button>${x.d ? `<div class="mbit-d">${x.d}</div>` : ""}</li>`).join("")}</ol></section>
+        <div class="mbit-side"><section class="mbit-box"><h3>${tourL("포함", "Included", "费用包含")}</h3><ul class="mbit-inc">${incL.map((x) => `<li>${MB_FI("fillgreen_check")}<span>${escapeHtml(tx(x))}</span></li>`).join("") || "<li>-</li>"}</ul></section>
+          <section class="mbit-box"><h3>${tourL("불포함", "Not included", "费用不含")}</h3><ul class="mbit-exc">${(excAll ? excL : excL.slice(0, LIM)).map((x) => `<li>${XI}<span>${escapeHtml(tx(x))}</span></li>`).join("") || "<li>-</li>"}</ul>${excL.length > LIM ? `<button type="button" class="mbit-lk js-mbit-exc">${excAll ? tourL("접기", "Show less", "收起") : tourL(`전체 보기 (${excL.length})`, `Show all (${excL.length})`, `查看全部（${excL.length}）`)}</button>` : ""}</section></div>
+      </div></div>`;
+    const b = wrap.querySelector(".mbit-b"); b.scrollTop = keep;
+    wrap.querySelector(".mbbc-x").onclick = close;
+    wrap.querySelectorAll(".mbit-sh").forEach((h) => (h.onclick = () => { const li = h.parentElement; if (!li.querySelector(".mbit-d")) return; const on = li.classList.toggle("open"); h.setAttribute("aria-expanded", on); }));
+    wrap.querySelector(".js-mbit-all") && (wrap.querySelector(".js-mbit-all").onclick = () => { all = !all; if (!all) wrap.querySelectorAll(".mbit-stp.open").forEach((x) => x.classList.remove("open")); paint(); });
+    wrap.querySelector(".js-mbit-exc") && (wrap.querySelector(".js-mbit-exc").onclick = () => { excAll = !excAll; paint(); });
+    wrap.querySelectorAll(".js-mbit-img").forEach((im) => (im.onclick = () => { const g = it.programs[Number(im.dataset.g)]; trLightbox((g.images || []).map((m) => m.data_url), Number(im.dataset.k)); }));
+    wrap.querySelectorAll(".mbit-stopd").forEach((box) => { const urls = [...box.querySelectorAll("img")].map((x) => x.getAttribute("src")); box.querySelectorAll("img").forEach((x, k) => { x.style.cursor = "zoom-in"; x.onclick = () => trLightbox(urls, k); }); });
+  };
+  document.addEventListener("keydown", onKey);
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  paint(); requestAnimationFrame(() => wrap.classList.add("open"));
 }
 
 /* 투어 예약 상세 (#/mypage/tour/:id) */
@@ -6255,91 +6317,75 @@ function renderMyTourDetail(app, id) {
   const o = tourMyOrdersF(email).find((x) => x.id === id);
   if (!o) { location.hash = "#/mypage"; return; }
   const { p, op, pick, qn } = tourOrderCtxF(o);
-  const st = TOUR_ST_MY[o.status] || TOUR_ST_MY.CONFIRMED;
+  const s = TOUR_ST_MY[o.status] || TOUR_ST_MY.CONFIRMED;
   const can = tourCanSelfF(o, p);
+  const out = ["CANCELLED", "TRANSFERRED"].includes(o.status); const past = !out && o.date < todayKstYmd();
   const fcx = p && tourFcPartsF(p.free_cancel); const dl = fcx ? addCalendarDaysYmd(o.date, -fcx.d) : "";
   const img = p && tourThumbF(p); const t = op ? tourTimesF(op) : {};
   const cancelled = o.cancelled || [];
   const cByQ = {}; cancelled.forEach((c) => { cByQ[c.qty_type] = (cByQ[c.qty_type] || 0) + c.count; });
   const qtyIds = [...new Set((o.qty || []).map((q) => q.qty_type).concat(Object.keys(cByQ)))];
   const priceOf = (qt) => ((o.qty || []).find((q) => q.qty_type === qt) || cancelled.find((c) => c.qty_type === qt) || {}).sell_price || 0;
-  const gross = qtyIds.reduce((s, qt) => s + priceOf(qt) * ((((o.qty || []).find((q) => q.qty_type === qt) || {}).count || 0) + (cByQ[qt] || 0)), 0);
-  const refund = cancelled.reduce((s, c) => s + (c.refund != null ? Number(c.refund) : c.sell_price * c.count), 0); // 관리자 취소는 refund(직접 수정 가능) 저장
-  const payRows = qtyIds.map((qt) => { const now = ((o.qty || []).find((q) => q.qty_type === qt) || {}).count || 0; const cx = cByQ[qt] || 0;
-    return `<div class="tkpay-row"><div class="tkpay-l"><span class="tkpay-nm">${escapeHtml(qn(qt))}</span><span class="tkpay-cnt">${formatWon(priceOf(qt))} × ${now + cx}${cx ? ` <span style="color:#b91c1c">(${tourL(`${cx}개 취소`, `${cx} cancelled`)})</span>` : ""}</span></div><div class="tkpay-amt">${formatWon(priceOf(qt) * (now + cx))}</div></div>`; }).join("");
-  const refundLabel = tourL("환불 완료", "Refunded", "已退款"); // v0.8.67: 취소 즉시 PG 환불(~~환불 처리 중~~ 폐지)
-  const bookerCards = (o.bookers || []).map((g, i) => { const m = g.messenger && TOUR_MESSENGERS.find((x) => x.code === g.messenger.type);
-    const kv = (k, v) => `<div class="trmy-kv"><span>${k}</span><strong>${v}</strong></div>`;
-    return `<div class="trmy-bk"><div class="trmy-bk-h"><strong>${escapeHtml(`${g.first_name} ${g.last_name}`)}</strong>${i === 0 ? `<span class="trb-rep">${tourL("대표", "Main contact", "主要联系人")}</span>` : `<span class="tr-hint">${tourL(`예약자 ${i + 1}`, `Booker ${i + 1}`, `预订人 ${i + 1}`)}</span>`}</div>
-      <div class="trmy-bk-g">${kv(tourL("국적", "Nationality", "国籍"), escapeHtml(g.nationality || "-"))}${kv(tourL("연락처", "Phone", "电话"), escapeHtml(g.phone || "-"))}${kv(tourL("이메일", "Email", "邮箱"), escapeHtml(g.email || "-"))}${kv(tourL("메신저", "Messenger", "即时通讯"), m ? `${m.label} ${escapeHtml(g.messenger.id)}` : "-")}</div></div>`; }).join("");
+  const m = tourMoneyF(o);
+  const pv = p && p.tour_type === "PRIVATE";
+  const cat = p && loadTourCatsF().find((x) => x.id === p.category_id);
+  const li = p && op ? tourVisibleOptionsF(p).indexOf(op) : -1; const letter = li >= 0 ? String.fromCharCode(65 + li) : "";
+  const sum = mbSumHtml("tour", false, mbSt(s[3] === "cx" ? "off" : s[3], tl3(s)),
+    [[tourL("예약번호", "Booking no.", "预订号"), o.id], [tourL("예약일", "Booked on", "预订时间"), mbDtF(o.created_at)], o.cancelled_at && [tourL("최근 취소일", "Cancelled on", "取消时间"), mbDtF(o.cancelled_at)]]);
+  const heads = tourHeadsF(o); const qtyTxt = (o.qty || []).filter((q) => q.count > 0).map((q) => `${qn(q.qty_type)} ${q.count}`).join(" · ");
+  const prod = `<section class="mb-box mb-prod"><div class="mb-ph">${img ? `<img src="${escapeHtml(img)}" alt="">` : ""}</div>
+    <div class="mb-pb"><div class="mb-tx"><div class="mb-nm">${cat ? `<small>${escapeHtml(tourTx(cat, "name"))}</small>` : ""}<b>${escapeHtml(p ? tourTx(p, "name") : "-")}</b></div>
+      ${op ? `<span class="mb-opt"><i>${escapeHtml(letter)}</i>${escapeHtml(tourTx(op, "name"))}</span>` : ""}
+      <div class="mb-specs"><span class="mb-spec">${MB_FI(pv ? "fillgray_car" : "fillgray_users")}${escapeHtml(qtyTxt || "-")}</span></div></div></div></section>`;
+  const itinBanner = op ? `<button type="button" class="mb-box mb-itin js-my-itin">${MB_FI("fill_calendar")}<span class="mb-itin-t"><b>${tourL("일정표 보기", "View itinerary", "查看行程")}</b><small>${escapeHtml(tourL("출발 시간 · 출발지 · 일정 · 포함 사항을 확인하세요", "Check departure times, pickup points, schedule and inclusions", "查看出发时间、上车地点、行程及费用包含"))}</small></span>${MB_CHEV}</button>` : ""; // 일정이 중요해 배너로 (PO 12-03)
+  const info = `<section class="mb-box"><div class="mb-h2r"><h2>${tourL("예약 정보", "Booking info", "预订信息")}</h2>${can ? `<button type="button" class="mb-btn js-my-edit" data-m="info">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
+    ${mbKv([[tourL("이용일", "Tour date", "出行日期"), `${escapeHtml(mbDateF(o.date, true))}${t.start ? ` · ${escapeHtml(tourRangeF(t))}` : ""}`],
+      [tourL("출발지", "Pickup", "出发地点"), tourPickupHtmlF(o, pick)],
+      o.dropoff_custom && [tourL("도착지", "Drop-off", "下车地点"), escapeHtml(tourDropoffTextF(o, pick)), tourL("고객 지정 장소", "Your chosen location", "您指定的地点")],
+      [tourL("인원", "Participants", "人数"), escapeHtml(`${heads}${tourL("명", "", "人")} (${qtyTxt || "-"})`)],
+      [tourL("선호 언어", "Language", "语言"), escapeHtml(tl3(TOUR_LABELS_F.lang[o.lang]) || o.lang || "-")],
+      [tourL("요청사항", "Request", "特殊要求"), escapeHtml(o.request || "-")]])}
+    ${can ? `<div class="mb-cxl-row"><span class="mb-okt">${escapeHtml(tourL(`${mbDateF(dl)} 00:00 전까지 수량 단위로 취소할 수 있습니다.`, `Free cancellation by quantity until ${mbDateF(dl)}, 00:00 (KST)`, `${mbDateF(dl)} 00:00前可按数量免费取消`))}</span><button type="button" class="mb-btn" id="my_tr_cancel">${tourL("예약 취소", "Cancel booking", "取消预订")}</button></div>` : ""}</section>`;
+  const bookerCards = (o.bookers || []).map((g, i) => { const mg = g.messenger && TOUR_MESSENGERS.find((x) => x.code === g.messenger.type);
+    return `<div class="mb-psn"><div class="mb-psn-h"><b>${escapeHtml(`${g.first_name} ${g.last_name}`)}</b>${i === 0 ? `<span class="mb-role mb-main">${tourL("대표", "Main contact", "主要联系人")}</span>` : `<span class="mb-role">${tourL(`예약자 ${i + 1}`, `Traveller ${i + 1}`, `预订人 ${i + 1}`)}</span>`}</div>
+      <dl class="mb-psn-g"><div><dt>${tourL("국적", "Nationality", "国籍")}</dt><dd>${escapeHtml(g.nationality || "-")}</dd></div><div><dt>${tourL("연락처", "Phone", "电话")}</dt><dd>${escapeHtml(g.phone || "-")}</dd></div><div><dt>${tourL("이메일", "Email", "邮箱")}</dt><dd>${escapeHtml(g.email || "-")}</dd></div><div><dt>${tourL("메신저", "Messenger", "即时通讯")}</dt><dd>${mg ? `${escapeHtml(mg.label)} ${escapeHtml(g.messenger.id)}` : "—"}</dd></div></dl></div>`; }).join("");
+  const bookers = `<section class="mb-box"><div class="mb-h2r"><h2>${tourL("예약자 정보", "Travellers", "预订人")} <span class="mb-cnt2">${(o.bookers || []).length}</span></h2>${can ? `<button type="button" class="mb-btn js-my-edit" data-m="bookers">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
+    <div class="mb-ppl">${bookerCards}</div>
+    ${out ? "" : mbNote(can ? tourL(`예약자 정보 · 출발지${o.dropoff_custom ? " · 도착지" : ""} · 선호 언어 · 요청사항은 ${dl} 00:00 전까지 수정할 수 있습니다.`, `You can edit travellers, pickup${o.dropoff_custom ? ", drop-off" : ""}, language and requests until ${mbDateF(dl)}, 00:00.`) : tourL("수정·취소 가능 기간이 지났습니다. 고객센터로 문의해 주세요.", "The edit/cancellation period has ended. Please contact customer support."))}</section>`;
   const hist = (o.history || []).slice().reverse();
-  app.innerHTML = `<div class="my-wrap my-detail">
-    <a class="my-back" href="#/mypage">← ${tourL("목록으로", "Back to list", "返回列表")}</a>
-    <div class="my-det-head"><div style="display:flex;align-items:center"><h2>${tourL("투어 예약", "Tour booking", "行程预订")}</h2>${tourTypeBadgeF(p)}</div><span class="my-badge ${st[3]}">${escapeHtml(tl3(st))}</span></div>
-    <div class="my-det-meta">${tourL("예약번호", "Booking no.", "预订号")} <strong>${escapeHtml(o.id)}</strong> &nbsp;|&nbsp; ${tourL("예약일", "Booked", "预订日")} ${escapeHtml(fmtDateTime(o.created_at))}${o.cancelled_at ? ` &nbsp;|&nbsp; ${tourL("최근 취소", "Last cancel", "最近取消")} ${escapeHtml(fmtDateTime(o.cancelled_at))}` : ""}</div>
-
-    <section class="tk-sec">
-      <div class="trmy-prod">${img ? `<img src="${escapeHtml(img)}" alt="">` : ""}<div><div class="trmy-pn">${escapeHtml(p ? tourTx(p, "name") : "-")}</div><div class="trmy-opt">${escapeHtml(op ? tourTx(op, "name") : "")}</div></div>
-        ${op ? `<button type="button" class="btn-outline js-my-itin">${TR_ICON.clock} ${tourL("일정표 보기", "View itinerary", "查看行程")}</button>` : ""}</div>
-      <div class="trmy-h"><h3 class="tk-sec-h" style="margin:0">${tourL("예약 정보", "Booking info", "预订信息")}</h3>${can ? `<button type="button" class="btn-outline js-my-edit" data-m="info">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
-      <table class="bk-sum-tbl bk-done-tbl">
-        <tr><th>${tourL("이용일", "Date", "日期")}</th><td>${escapeHtml(o.date)}${t.start ? ` · ${escapeHtml(tourRangeF(t))}` : ""}</td></tr>
-        <tr><th>${tourL("출발지", "Pickup", "出发地点")}</th><td>${tourPickupHtmlF(o, pick)}</td></tr>
-        ${o.dropoff_custom ? `<tr><th>${tourL("도착지", "Drop-off", "下车地点")}</th><td>${escapeHtml(tourDropoffTextF(o, pick))}<div class="tr-hint">${escapeHtml(tourL("고객 지정 장소", "Your chosen location", "您指定的地点"))}</div></td></tr>` : ""}
-        <tr><th>${tourL("인원", "Participants", "人数")}</th><td>${tourHeadsF(o)}${tourL("명", "", "人")} (${(o.qty || []).filter((q) => q.count > 0).map((q) => `${escapeHtml(qn(q.qty_type))} ${q.count}`).join(" · ") || "-"})</td></tr>
-        <tr><th>${tourL("선호 언어", "Language", "语言")}</th><td>${escapeHtml(tl3(TOUR_LABELS_F.lang[o.lang]) || o.lang || "-")}</td></tr>
-        <tr><th>${tourL("요청사항", "Requests", "特殊要求")}</th><td>${escapeHtml(o.request || "-")}</td></tr>
-      </table>
-    </section>
-
-    <section class="tk-sec">
-      <div class="trmy-h"><h3 class="tk-sec-h" style="margin:0">${tourL("예약자 정보", "Bookers", "预订人")} <span class="tk-sec-cnt">(${(o.bookers || []).length})</span></h3>${can ? `<button type="button" class="btn-outline js-my-edit" data-m="bookers">${tourL("수정", "Edit", "修改")}</button>` : ""}</div>
-      <div class="trmy-bks">${bookerCards}</div>
-      <div class="tr-hint" style="margin-top:8px">${can ? escapeHtml(tourL(`예약자 정보 · 출발지${o.dropoff_custom ? " · 도착지" : ""} · 선호 언어 · 요청사항은 ${dl} 00:00 전까지 수정할 수 있습니다.`, `You can edit bookers, pickup${o.dropoff_custom ? ", drop-off" : ""}, language and requests until ${dl} 00:00.`)) : escapeHtml(tourL("수정·취소 가능 기간이 지났습니다. 고객센터로 문의해 주세요.", "The edit/cancellation period has ended. Please contact customer support."))}</div>
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${tourL("결제 내역", "Payment", "付款")}</h3>
-      <div class="tkpay-card tkpay-flush">${payRows}<div class="tkpay-sep"></div>
-        <div class="tkpay-row tkpay-total"><div class="tkpay-l"><span class="tkpay-nm">${tourL("총 결제금액", "Total paid", "已付总额")}</span></div><div class="tkpay-amt">${formatWon(gross)}</div></div>
-        ${refund ? `<div class="tkpay-row tkpay-refund"><div class="tkpay-l"><span class="tkpay-nm">${refundLabel}</span></div><div class="tkpay-amt">−${formatWon(refund)}</div></div><div class="tkpay-row tkpay-net"><div class="tkpay-l"><span class="tkpay-nm">${tourL("실 결제금액", "Net paid", "实付")}</span></div><div class="tkpay-amt">${formatWon(gross - refund)}</div></div>` : ""}
-        <div class="tkpay-method">${tourL("결제수단", "Payment method", "付款方式")} · ${tourL("신용카드 (목업)", "Credit card (mock)")}</div></div>
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${tourL("고객센터", "Customer Support", "客服")}</h3>
-      <div class="my-support-grid"><div><span>${tourL("전화", "Phone", "电话")}</span><strong>${SUPPORT_INFO.phone}</strong></div><div><span>${tourL("이메일", "E-mail", "邮箱")}</span><strong>${SUPPORT_INFO.email}</strong></div><div><span>${tourL("운영시간", "Hours", "时间")}</span><strong>${tourL(SUPPORT_INFO.hours_ko, SUPPORT_INFO.hours_en)}</strong></div></div>
-    </section>
-
-    <section class="tk-sec">
-      <h3 class="tk-sec-h">${tourL("취소 규정", "Cancellation policy", "取消政策")}</h3>
-      <div class="my-cancel-policy ${can ? "free" : ""}">${escapeHtml(dl ? tourL(`${dl} 00:00 전까지 수량 단위로 취소하면 전액 환불됩니다. 이후에는 취소·환불이 불가합니다. 운영사 사정(운영 불가·기상 등)으로 취소되면 시점과 관계없이 전액 환불됩니다.`, `Cancel by quantity before ${dl} 00:00 for a full refund. No cancellation or refund after that. If we cancel (operational reasons, weather, etc.), you get a full refund regardless of timing.`) : "-")}</div>
-      ${can ? `<button id="my_tr_cancel" class="btn-outline my-cancel-btn">${tourL("부분취소 / 취소", "Cancel", "取消")}</button>` : ""}
-    </section>
-
-    ${hist.length ? `<section class="tk-sec"><h3 class="tk-sec-h">${tourL("변경 이력", "Change history", "变更记录")}</h3><div class="trmy-hist">${hist.map((h) => `<div><span class="tr-hint">${escapeHtml(fmtDateTime(h.at))} · ${h.by === "customer" ? tourL("본인", "You", "本人") : "OP"}</span> ${escapeHtml(h.summary || "")}</div>`).join("")}</div></section>` : ""}
-  </div>`;
+  const histBox = hist.length ? `<section class="mb-box"><h2>${tourL("변경 이력", "Change history", "变更记录")}</h2><ul class="mb-hist">${hist.map((h) => `<li><small>${escapeHtml(mbDtF(h.at))} · ${h.by === "customer" ? tourL("본인", "You", "本人") : "High1 CS"}</small><span>${escapeHtml(h.summary || "")}</span></li>`).join("")}</ul></section>` : "";
+  const polBox = mbPolHtml([dl && ["ok", tourL(`고객 변심: ${mbDateF(dl)} 00:00 전까지 수량 단위 취소 시 전액 환불`, `Free cancellation until ${mbDateF(dl)}, 00:00 (KST)`, `${mbDateF(dl)} 00:00前取消可全额退款`)], ["info", tourL("이후 취소·환불 불가", "After that: non-refundable", "之后不可取消或退款")], ["info", tourL("당사 사유 취소(운영 불가·기상 등)는 시점과 관계없이 전액 환불", "Cancelled by us (operational reasons, weather, etc.): full refund regardless of timing.", "因运营原因取消（无法运营、天气等）：无论何时均全额退款。")]]);
+  const rows = qtyIds.map((qt) => { const now = ((o.qty || []).find((q) => q.qty_type === qt) || {}).count || 0; const cx = cByQ[qt] || 0; return mbLn(`${qn(qt)} × ${now + cx}`, formatWon(priceOf(qt) * (now + cx)), cx ? tourL(`${cx}개 취소`, `${cx} cancelled`, `已取消${cx}个`) : ""); }).join("");
+  const pay = mbPayHtml(rows, m.gross, m.refund, m.refund >= m.gross ? tourL("전체", "full", "全额") : tourL("부분", "partial", "部分"));
+  app.innerHTML = mbPageHtml(tourL("예약 상세", "Booking details", "预订详情"), sum + prod + itinBanner + mbPolM(polBox) + info + bookers + mbSupportHtml() + histBox, mbPolS(polBox) + pay);
   app.querySelector(".js-my-itin")?.addEventListener("click", () => openTourItinModalF(o));
   app.querySelectorAll(".js-my-edit").forEach((b) => b.addEventListener("click", () => openTourEditModalF(o.id, b.dataset.m)));
   app.querySelector("#my_tr_cancel")?.addEventListener("click", () => openTourCancelF(o));
 }
+
 /** 고객 취소 — 수량 단위 부분취소(티켓 §8.3과 같은 방식). 취소 즉시 PG 환불(티켓과 동일 · v0.8.67) → pay_status partial_refunded / refunded */
 function openTourCancelF(o) {
   const { qn } = tourOrderCtxF(o);
   const lines = (o.qty || []).filter((q) => q.count > 0).map((q) => ({ qt: q.qty_type, unit: q.sell_price, max: q.count }));
   const sel = {}; lines.forEach((l) => { sel[l.qt] = 0; });
-  const wrap = document.createElement("div"); wrap.className = "my-modal-back";
-  wrap.innerHTML = `<div class="my-modal tpc-modal">
-    <h3>${tourL("취소할 수량 선택", "Select quantity to cancel", "选择取消数量")}</h3>
-    <p class="my-modal-note">${tourL("수량 단위로 취소합니다. 전부 취소하면 예약 전체가 취소됩니다. 취소 후 되돌릴 수 없습니다.", "Cancel by quantity. Cancelling all cancels the whole booking. This cannot be undone.")}</p>
-    <div class="tpc-body">${lines.map((l) => `<div class="tpc-line" data-q="${escapeHtml(l.qt)}"><div class="tpc-l"><span class="tpc-lv">${escapeHtml(qn(l.qt))}</span><span class="tpc-unit">${formatWon(l.unit)} · ${tourL("예약", "booked", "已订")} ${l.max}</span></div><div class="tpc-step"><button type="button" class="tpc-dec">−</button><span class="tpc-q">0</span><button type="button" class="tpc-inc">+</button></div></div>`).join("")}</div>
-    <div class="my-modal-refund"><span>${tourL("예상 환불액", "Estimated refund", "预计退款")}</span><strong id="trc_refund">${formatWon(0)}</strong></div>
-    <div class="my-modal-actions"><button class="btn-outline" id="trc_close">${tourL("닫기", "Close", "关闭")}</button><button class="btn-cta" id="trc_ok" disabled>${tourL("선택 취소하기", "Cancel selected", "取消所选")}</button></div>
-  </div>`;
+  const { p: tp, op: top } = tourOrderCtxF(o);
+  const wrap = document.createElement("div"); wrap.className = "mbbc-back";
+  wrap.innerHTML = `<div class="mbbc mbcx tpc-modal" role="dialog" aria-modal="true" aria-label="Cancel booking"><div class="mbbc-grab"></div>
+    <div class="mbbc-h"><h2>${tourL("예약 취소", "Cancel booking", "取消预订")}</h2><button type="button" class="mbbc-x" id="trc_x" aria-label="Close">${D_CLOSE}</button></div>
+    <div class="mbcx-b">
+      <div class="mbcx-p"><div class="mbcx-ph">${tp && tourThumbF(tp) ? `<img src="${escapeHtml(tourThumbF(tp))}" alt="">` : ""}</div><div class="mbcx-nm"><b>${escapeHtml(tp ? tourTx(tp, "name") : "")}</b><span>${escapeHtml(top ? tourTx(top, "name") : "")} · ${escapeHtml(mbDateF(o.date, true))}</span></div></div>
+      <p class="mbcx-i">${tourL("취소할 수량을 고르세요. 전부 취소하면 예약 전체가 취소됩니다.", "Choose the quantity to cancel. Cancelling all cancels the whole booking.", "请选择取消数量。全部取消即取消整个预订。")}</p>
+      <div class="tpc-body">${lines.map((l) => `<div class="tpc-line" data-q="${escapeHtml(l.qt)}"><div class="tpc-l"><span class="tpc-lv">${escapeHtml(qn(l.qt))}</span><span class="tpc-unit">${formatWon(l.unit)} · ${tourL("예약", "booked", "已订")} ${l.max}</span></div><div class="tpc-step"><button type="button" class="tpc-dec" aria-label="Remove one">−</button><span class="tpc-q">0</span><button type="button" class="tpc-inc" aria-label="Add one">+</button></div></div>`).join("")}</div>
+      <div class="mbcx-r"><div class="mbcx-ln"><span>${tourL("취소할 수량", "Quantity to cancel", "取消数量")}</span><b id="trc_cnt">0</b></div><div class="mbcx-ln"><span>${tourL("취소 수수료", "Cancellation fee", "取消费")}</span><b>${formatWon(0)}</b></div><div class="mbcx-tot"><span>${tourL("환불 예정액", "Refund", "预计退款")}</span><b id="trc_refund">${formatWon(0)}</b></div></div>
+      <p class="mbcx-ok">${MB_FI("fillgreen_check")}<span>${tourL("무료취소 기간 안이라 결제한 수단으로 전액 환불됩니다.", "Within the free-cancellation period — full refund to your original payment method.", "在免费取消期内，将全额退回原付款方式。")}</span></p></div>
+    <div class="mbcx-f"><button type="button" class="mbcx-keep" id="trc_close">${tourL("취소 안 함", "Keep booking", "保留预订")}</button><button type="button" class="mbcx-go" id="trc_ok" disabled>${tourL("수량을 고르세요", "Select quantity", "请选择数量")}</button></div></div>`;
   document.body.appendChild(wrap);
-  const close = () => wrap.remove();
+  const prevOv = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden";
+  const close = () => { wrap.remove(); document.documentElement.style.overflow = prevOv; };
+  wrap.querySelector("#trc_x").addEventListener("click", close);
+  requestAnimationFrame(() => wrap.classList.add("open"));
   const sum = () => lines.reduce((s, l) => s + sel[l.qt] * l.unit, 0), cnt = () => lines.reduce((s, l) => s + sel[l.qt], 0);
-  const refresh = () => { wrap.querySelector("#trc_refund").textContent = formatWon(sum()); wrap.querySelector("#trc_ok").disabled = cnt() === 0; };
+  const refresh = () => { const n = cnt(); wrap.querySelector("#trc_refund").textContent = formatWon(sum()); wrap.querySelector("#trc_cnt").textContent = n; wrap.querySelector("#trc_ok").disabled = n === 0; wrap.querySelector("#trc_ok").textContent = n ? tourL(`${n}개 취소`, `Cancel ${n}`, `取消${n}个`) : tourL("수량을 고르세요", "Select quantity", "请选择数量"); };
   wrap.querySelectorAll(".tpc-line").forEach((row) => { const l = lines.find((x) => x.qt === row.dataset.q);
     row.querySelector(".tpc-dec").addEventListener("click", () => { sel[l.qt] = Math.max(0, sel[l.qt] - 1); row.querySelector(".tpc-q").textContent = sel[l.qt]; refresh(); });
     row.querySelector(".tpc-inc").addEventListener("click", () => { sel[l.qt] = Math.min(l.max, sel[l.qt] + 1); row.querySelector(".tpc-q").textContent = sel[l.qt]; refresh(); }); });
@@ -6348,7 +6394,9 @@ function openTourCancelF(o) {
   wrap.querySelector("#trc_ok").addEventListener("click", () => {
     const n = cnt(), money = sum(); if (!n) return;
     const allOut = lines.every((l) => sel[l.qt] === l.max);
-    showCancelModal({ title: allOut ? tourL("예약 전체를 취소하시겠습니까?", "Cancel the whole booking?") : tourL(`선택한 ${n}개를 취소하시겠습니까?`, `Cancel ${n} item(s)?`), refund: money, note: tourL("무료취소 기간 내 고객 변심 취소로 전액 환불됩니다. 환불은 결제수단으로 처리되며 영업일 기준 수일이 걸릴 수 있습니다(목업).", "Full refund (change of mind within the free-cancellation period). Refunds go back to your payment method and may take a few business days (mock).") }, (ko, en) => tourL(ko, en), () => {
+    showCancelModal({ title: allOut ? tourL("예약 전체를 취소할까요?", "Cancel the whole booking?", "取消整个预订？") : tourL(`선택한 ${n}개를 취소할까요?`, `Cancel ${n} item${n > 1 ? "s" : ""}?`, `取消所选${n}个？`), refund: money,
+      lines: [[tourL("취소할 수량", "Quantity to cancel", "取消数量"), String(n)], [tourL("취소 수수료", "Cancellation fee", "取消费"), formatWon(0)]],
+      ok: tourL("취소하기", "Cancel booking", "确认取消"), keep: tourL("취소 안 함", "Keep booking", "保留预订"), note: tourL("무료취소 기간 내 고객 변심 취소로 전액 환불됩니다. 환불은 결제수단으로 처리되며 영업일 기준 수일이 걸릴 수 있습니다(목업).", "Full refund (change of mind within the free-cancellation period). Refunds go back to your payment method and may take a few business days (mock).") }, (ko, en) => tourL(ko, en), () => {
       const all = loadTourOrdersF(); const ox = all.find((x) => x.id === o.id); if (!ox) return;
       const now = new Date().toISOString(); ox.cancelled = ox.cancelled || [];
       lines.forEach((l) => { const k = sel[l.qt]; if (!k) return; const q = ox.qty.find((x) => x.qty_type === l.qt); q.count -= k; ox.cancelled.push({ qty_type: l.qt, count: k, sell_price: l.unit, deposit: q.deposit, margin: q.margin, refund: k * l.unit, at: now, by: "customer", reason: "CHANGE_OF_MIND" }); });
@@ -6372,13 +6420,13 @@ function openTourEditModalF(orderId, mode) {
   const f = { bookers: (o.bookers || []).map(tourBookerToFormF), pickup_id: o.pickup_id, pickup_custom: { ...(tourPickupOfF(o) || tourBlankPickupF()) }, dropoff_custom: tourDropoffInitF(o), lang: o.lang, request: o.request || "", errors: {} };
   const deps = op.itin.departures.slice().sort((a, b) => String(a.time).localeCompare(String(b.time)));
   const onlyCustom = deps.length === 1 && tourStopCustomF(deps[0]); const arrC = tourArrCustomF(op);
-  const wrap = document.createElement("div"); wrap.className = "my-modal-back";
+  const wrap = document.createElement("div"); wrap.className = "my-modal-back mbm-back";
   const close = () => wrap.remove();
   const draw = () => {
     const keep = wrap.querySelector(".trm-body")?.scrollTop || 0; const E = f.errors;
     const pick = deps.find((s) => s.id === f.pickup_id);
     const body = mode === "bookers"
-      ? f.bookers.map((g, i) => tourBookerCardF(g, i, E)).join("") + (f.bookers.length < TOUR_BOOKER_MAX ? `<button type="button" class="trb-add js-trb-add">+ ${tourL("예약자 추가", "Add booker", "添加预订人")} <span class="tr-hint">(${f.bookers.length}/${TOUR_BOOKER_MAX})</span></button>` : "")
+      ? f.bookers.map((g, i) => tourBookerCardF(g, i, E)).join("") + (f.bookers.length < TOUR_BOOKER_MAX ? `<button type="button" class="trb-add js-trb-add">+ ${tourL("예약자 추가", "Add traveller", "添加预订人")} <span class="tr-hint">(${f.bookers.length}/${TOUR_BOOKER_MAX})</span></button>` : "")
       : `${onlyCustom ? "" : `<label class="bk-label">${tourL("픽업 / 미팅 지점", "Pickup / meeting point", "上车/集合地点")} *</label>
          <select class="bk-input js-tre" data-k="pickup_id" data-rr="1">${deps.map((s) => `<option value="${escapeHtml(s.id)}" ${f.pickup_id === s.id ? "selected" : ""}>${escapeHtml(tourStopTimeF(s))} · ${escapeHtml(tourTx(s, "name"))}</option>`).join("")}</select>`}
          ${tourStopCustomF(pick) ? `<div class="trb-pick-time" style="margin-top:8px">${TR_ICON.clock} ${tourL("출발 가능 시간", "Departure available", "可出发时间")} <strong>${escapeHtml(tourStopTimeF(pick))}</strong></div>${tourPickupFormF(pick, f.pickup_custom, E.pickup_custom)}` : ""}
@@ -6389,9 +6437,9 @@ function openTourEditModalF(orderId, mode) {
          <label class="bk-label">${tourL("요청사항", "Special requests", "特殊要求")}</label>
          <textarea class="bk-input js-tre" data-k="request" rows="3" maxlength="${TOUR_REQUEST_MAX}">${escapeHtml(f.request)}</textarea>
          <div class="tr-hint" style="text-align:right"><span class="js-tre-cnt">${f.request.length}</span> / ${TOUR_REQUEST_MAX}</div>`;
-    wrap.innerHTML = `<div class="my-modal trm-modal trm-edit">
-        <div class="trm-head"><div><h3 style="margin:0">${mode === "bookers" ? tourL("예약자 정보 수정", "Edit bookers", "修改预订人") : tourL("예약 정보 수정", "Edit booking info", "修改预订信息")}</h3>
-          <div class="tr-hint">${escapeHtml(mode === "bookers" ? tourL("예약자는 최대 5명, 대표(1번)는 삭제할 수 없습니다.", "Up to 5 bookers. The main contact cannot be removed.") : tourL("상품·옵션·이용일·수량은 바꿀 수 없습니다.", "Tour, option, date and quantity cannot be changed."))}</div></div>
+    wrap.innerHTML = `<div class="my-modal trm-modal trm-edit mbm">
+        <div class="trm-head"><div><h3 style="margin:0">${mode === "bookers" ? tourL("예약자 정보 수정", "Edit travellers", "修改预订人") : tourL("예약 정보 수정", "Edit booking info", "修改预订信息")}</h3>
+          <div class="tr-hint">${escapeHtml(mode === "bookers" ? tourL("예약자는 최대 5명, 대표(1번)는 삭제할 수 없습니다.", "Up to 5 travellers. The main contact cannot be removed.") : tourL("상품·옵션·이용일·수량은 바꿀 수 없습니다.", "Tour, option, date and quantity cannot be changed."))}</div></div>
           <button type="button" class="tr-lb-x js-tem-x" style="position:static;color:#333">✕</button></div>
         <div class="trm-body">${body}${Object.keys(E).length ? `<p class="bk-err">${escapeHtml(tourL("입력 내용을 확인해 주세요.", "Please check the highlighted fields."))}</p>` : ""}</div>
         <div class="my-modal-actions"><button type="button" class="btn-outline js-tem-x">${tourL("닫기", "Close", "关闭")}</button><button type="button" class="btn-cta js-tem-save">${tourL("저장", "Save", "保存")}</button></div>
@@ -6414,7 +6462,7 @@ function openTourEditModalF(orderId, mode) {
     const ch = []; const before = {}, after = {};
     if (mode === "bookers") {
       const nb = f.bookers.map(tourFormToBookerF);
-      if (JSON.stringify(nb) !== JSON.stringify(ox.bookers)) { ch.push(tourL(`예약자 정보(${ox.bookers.length}명 → ${nb.length}명)`, `Bookers (${ox.bookers.length} → ${nb.length})`)); before.bookers = ox.bookers; after.bookers = nb; ox.bookers = nb; }
+      if (JSON.stringify(nb) !== JSON.stringify(ox.bookers)) { ch.push(tourL(`예약자 정보(${ox.bookers.length}명 → ${nb.length}명)`, `Travellers (${ox.bookers.length} → ${nb.length})`)); before.bookers = ox.bookers; after.bookers = nb; ox.bookers = nb; }
     } else {
       const pn = (sid) => { const s = deps.find((x) => x.id === sid); return s ? `${s.time} ${tourTx(s, "name")}` : "-"; };
       if (f.pickup_id !== ox.pickup_id) { ch.push(tourL(`출발지 ${pn(ox.pickup_id)} → ${pn(f.pickup_id)}`, `Pickup ${pn(ox.pickup_id)} → ${pn(f.pickup_id)}`)); before.pickup_id = pn(ox.pickup_id); after.pickup_id = pn(f.pickup_id); ox.pickup_id = f.pickup_id; }
@@ -6431,10 +6479,10 @@ function openTourEditModalF(orderId, mode) {
     ox.history = ox.history || []; ox.history.push({ at: now, by: "customer", type: mode === "bookers" ? "EDIT_BOOKERS" : "EDIT_INFO", summary: ch.join(" · "), before: tourHistTextF(before), after: tourHistTextF(after) });
     ox.mails = ox.mails || []; ox.mails.push({ type: "INFO_CHANGED", to: ox.bookers.map((b) => b.email), at: now });
     localStorage.setItem(STORAGE_TOUR_ORDERS_F, JSON.stringify(all));
-    close(); render(); tkToast(tourL("수정되었습니다. 변경 확인 메일을 예약자 전원에게 발송했습니다(목업).", "Saved. A change confirmation was emailed to all bookers (mock)."));
+    close(); render(); tkToast(tourL("수정되었습니다. 변경 확인 메일을 예약자 전원에게 발송했습니다(목업).", "Saved. A change confirmation was emailed to all travellers (mock)."));
   };
   wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
-  document.body.appendChild(wrap); draw();
+  document.body.appendChild(wrap); draw(); requestAnimationFrame(() => wrap.classList.add("open"));
 }
 
 /* ─── 투어 검색결과 (#/tour/search) — 티켓 검색결과와 같은 UI(좌 필터 + 가로 카드). 카드 = 상품 × 옵션 (PO 2026-09-30) ───
@@ -6480,7 +6528,7 @@ function tourSearchCardHtmlF(r, date) {
     </div>
     ${sold
       ? `<div class="lc-pr"><p class="lc-na">${escapeHtml(tl3(TOUR_ST_LABEL.full))}</p></div>`
-      : `<div class="lc-pr lc-pr1"><div class="lc-pv"><div class="lc-pk">${escapeHtml(t("memberRate"))}</div>${srAmtHtml(r.min, tourL("인", "person", "人"), true)}</div><div class="lc-btns"><span class="d-btn-primary lc-cta lc-cta-go">${escapeHtml(tourL("선택", "Select", "选择"))}${SR_ARROW}</span></div></div>`}
+      : `<div class="lc-pr lc-pr1"><div class="lc-pv"><div class="lc-pk">${escapeHtml(t("memberRate"))}</div>${srAmtHtml(r.min, p.tour_type === "PRIVATE" ? tourL("대", "vehicle", "辆") : tourL("인", "person", "人"), true)}</div><div class="lc-btns"><span class="d-btn-primary lc-cta lc-cta-go">${escapeHtml(tourL("선택", "Select", "选择"))}${SR_ARROW}</span></div></div>`}
   </article>`;
 }
 function renderTourSearch(app) {
@@ -6522,7 +6570,7 @@ function renderTourSearch(app) {
     const pid = c.dataset.pid, oid = c.dataset.oid, isSold = c.dataset.sold === "1";
     const p = loadTourProductsF().find((x) => x.id === pid); const ctx = p && tourCtxF(p);
     const dayOk = p && tourVisibleOptionsF(p).some((o) => tourDayStateF(p, o, date, ctx).ok);
-    uiState.tour = { pid, date: dayOk ? date : "", optId: isSold ? "" : oid, viewOpt: oid, qty: {}, month: date.slice(0, 7), open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, heroIdx: 0, scrollOpt: true,
+    uiState.tour = { pid, date: dayOk ? date : "", optId: isSold ? "" : oid, viewOpt: oid, qty: {}, month: date.slice(0, 7), open: {}, incMore: false, excMore: false, ovMore: false, fold: {}, heroIdx: 0, scrollOpt: true, moved: {},
       notice: !dayOk ? tourL(`${date}은(는) 모든 옵션이 예약마감입니다. 다른 날짜를 선택해 주세요.`, `All options are sold out on ${date}. Please choose another date.`) : isSold ? tourL("선택한 옵션은 이 날짜에 예약마감입니다. 다른 옵션을 선택해 주세요.", "The selected option is sold out on this date. Please choose another option.") : "" };
     location.hash = "#/tour/p/" + encodeURIComponent(pid);
   };
